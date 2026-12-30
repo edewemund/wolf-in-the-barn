@@ -23,6 +23,21 @@
   </div>
   <div id="hint" hidden></div>
 
+  <!-- Wolf controls. Real buttons, so they also work with a mouse or a finger.
+       tabindex -1: every one has its own key already, and Space must not press a focused button. -->
+  <div id="keys" hidden role="group" aria-label="Wolf controls">
+    <div class="moves" data-cue="move">
+      <button tabindex="-1" data-act="u" aria-label="Move up">W</button>
+      <button tabindex="-1" data-act="l" aria-label="Move left">A</button>
+      <button tabindex="-1" data-act="d" aria-label="Move down">S</button>
+      <button tabindex="-1" data-act="r" aria-label="Move right">D</button>
+      <span>Move</span>
+    </div>
+    <button tabindex="-1" data-act="run" data-cue="run"><kbd>SHIFT</kbd>Run</button>
+    <button tabindex="-1" data-act="sleep" data-cue="sleep"><kbd>SPACE</kbd><span id="sleepText">Sleep</span></button>
+    <button tabindex="-1" data-act="eat" data-cue="eat"><kbd>F</kbd>Eat</button>
+  </div>
+
   <section id="home" class="panel">
     <h1>Wolf in the Barn</h1>
     <p class="tag">Hide among the animals. Copy the bell. Eat the chickens. Don't get shot.</p>
@@ -52,7 +67,7 @@
     <details>
       <summary>How to play</summary>
       <p><b>Farmer:</b> one wolf (or more) is hiding as a sheep. Watch for anyone moving strangely. Click to shoot. Shoot an innocent animal and you waste a shell.</p>
-      <p><b>Wolf:</b> move with WASD or arrows, hold Shift to run. When the bell rings, do what the animals do: freeze, lie down (Space), go to the trough or scatter. Hold F next to a chicken to eat it.</p>
+      <p><b>Wolf:</b> move with WASD or arrows, hold Shift to run. You hear a warning 2 seconds before each bell. When it rings, do what the animals do: freeze, sleep (Space), run to the trough or scatter. Don't move early, the animals wait for the bell. Hold F next to a chicken to eat it.</p>
       <p><b>Everyone else</b> spectates and can see the wolves. Shout at the farmer.</p>
       <p>The farmer role rotates every round.</p>
     </details>

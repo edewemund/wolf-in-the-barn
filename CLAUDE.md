@@ -13,12 +13,16 @@
 
 ## 3. Architecture
 - `game.js`: authoritative simulation (server only). `CFG` at the top holds all tuning numbers. `Game` class: `step(dt)`, `input(pid,msg)`, `snapshot(pid)`, `takeEvents()`.
+- Movement: `steer()` in `game.js` is the only function that moves an animal, for players and bots alike (speed limits, gradual starts/stops, smooth turning, a slow natural weave, easing off near the fence). `stepWolf` and `stepBot` only choose a heading and a speed. Never move a sheep any other way, or the wolf becomes visible again.
+- Bells: quiet -> `warn` (2 s, in every snapshot, bots ignore it) -> `bell`. Bots start and stop a bell action at slightly different times (`CFG.react`, `CFG.resume`).
+- Wolf key buttons: `#keys` in `index.html`; `renderKeys()` sets `data-state` (`ready`/`lit`/`off`) from `CUES` in `client.js`. Buttons and keyboard meet in `wants()`, so touch controls can reuse them.
 - `server.js`: static file server for `public/` + WebSocket rooms (4-letter codes, max 10 players). One `setInterval` loop per active room at `CFG.tickRate` (20 Hz).
 - `public/client.js`: lobby UI, input, rendering, interpolation, sounds. Draws whatever snapshots say; makes no game decisions.
 - `test/sim-test.js`: headless rule tests for `game.js`.
+- `test/motion.js`: measures player and bot walking side by side. `node test/motion.js [other-game.js]` prints the table; `sim-test.js` fails if they drift apart.
 - `test/server-test.js`: starts the real server on port 3987 and tests it over HTTP/WebSocket (multi-wolf, mid-round join, farmer quitting, hostile input).
 - Data flow: client sends inputs (`in`, `lie`, `cur`, `shoot`) -> server simulates -> server sends a per-player `s` snapshot every tick plus `ev` events (`bell`, `shot`, `eat`) and `over`.
-- Anti-cheat rule: `snapshot(pid)` filters hidden info per role. The farmer's snapshot never contains which living sheep is a wolf. Keep it that way for any new feature.
+- Anti-cheat rule: `snapshot(pid)` filters hidden info per role. The farmer's snapshot never contains which living sheep is a wolf. A test swaps the wolf to another sheep and checks the farmer's data stays identical, and that no new fields appear (no speed, inputs or `wantLie`). Keep it that way for any new feature.
 
 ## 4. Development Commands
 - Install: `npm install`
@@ -30,8 +34,9 @@
 
 ## 5. Feature Status
 - Implemented and verified (unit tests + two-tab browser test, 2026-12-16): rooms/lobby/join by code; host picks 1-3 wolves; farmer rotates each round; extra players spectate and see wolves; bot AI (graze, wander); bells (freeze, lie down, trough, scatter) with random bot reaction delay; wolf move/run/lie/eat; farmer shooting with shells and cooldown; win by catching all wolves / eating chickens / out of shells / timer; farmer cursor shown to others; disconnect handling; end screen with wolf reveal.
+- Stage 1 of `PLAN.md` (shared movement, natural wandering, bell warnings, key buttons, one more shell): implemented and verified with tests and a two-tab round, 2026-12-30. Committed locally; not live until pushed.
 - Implemented but not yet verified by a real multi-person playtest: game balance (timings, speeds, shells, chicken goal). Multi-wolf rounds and mid-round joining pass automated tests (2026-12-30).
-- Planned: internet hosting, playtest-driven tuning, emotes, better art, then possible Godot 3D version (Stages 3-7 of the plan).
+- Planned: Stages 2-4 of `PLAN.md` (clear goals, sound, phones), playtest-driven tuning, emotes, better art, then possible Godot 3D version (Stages 3-7 of the plan).
 
 ## 6. Development Principles
 - Understand existing code before changing it.
@@ -50,6 +55,8 @@
 - 2026-12-16: Build a complete online 2D browser game first (user's choice) instead of Godot 3D. Reason: Node already installed, playable with friends quickly; Godot remains an option later.
 - Authoritative server with per-role snapshots, so nobody can find the wolf by reading network data.
 - Wolf eating is sticky to the first chicken targeted (prevents progress resets when chickens cluster).
+- 2026-12-30: The trough bell is a run (bots gallop, then walk the last bit) because walking could not reach it in 9 s and players had no matching speed.
+- 2026-12-30: Shells went from wolves + 2 to wolves + 3, because wolves now hide much better.
 - No eat-progress bar: the shaking chicken is the intended tell for the farmer.
 
 ## 9. Known Limitations
@@ -57,7 +64,8 @@
 - Permanent hosting: code is in the public GitHub repo `edewemund/wolf-in-the-barn` with `render.yaml` for Render's free plan. Live at https://wolf-in-the-barn.onrender.com (free plan, Singapore), verified with a two-player round 2026-12-30. Pushing to `main` should redeploy the live game, so run `npm test` first. The free server sleeps when idle, and a restart drops all rooms. GitHub Pages cannot run this game (it needs a live Node server).
 - Some networks block QUIC/UDP, so cloudflared uses `--protocol http2` (verified 2026-12-16).
 - No reconnect: a dropped connection returns the player to the home screen.
-- Keyboard movement is smoother than bot movement; may be too easy to spot. Tune after playtests.
+- Walking now matches the bots in measurements, but a player can still give themselves away by habits (never pausing, heading straight for chickens). That is the intended game; tune after playtests.
+- Phones: the key buttons react to touch, but the layout is not made for phones yet (Stage 4).
 
 ## 10. Token Efficiency
 - Inspect only relevant files.

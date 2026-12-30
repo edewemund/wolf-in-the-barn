@@ -8,7 +8,7 @@
 
 ![The farmer's view: sheep, pigs and chickens in a field. One of the sheep is a player.](docs/game.jpg)
 
-It's for 2 to 10 players in a browser. When the bell rings, every animal freezes, lies down, runs to the trough or scatters, and the wolves have to copy them. The farmer watches for the sheep that gets it wrong. Everyone else can see who the wolves are, but the farmer can't.
+It's for 2 to 10 players in a browser. When the bell rings, every animal freezes, sleeps, runs to the trough or scatters, and the wolves have to copy them. A 2-second warning tells everyone which bell is coming. The farmer watches for the sheep that gets it wrong. Everyone else can see who the wolves are, but the farmer can't.
 
 ## Play it
 
@@ -25,7 +25,7 @@ Open http://localhost:3000, create a room and share the 4-letter code. Friends o
 
 | Role | Controls | Wins by |
 | --- | --- | --- |
-| Wolf | WASD or arrows to move, Shift to run, Space to lie down, hold F by a chicken to eat it | Eating enough chickens, or lasting until time or shells run out |
+| Wolf | WASD or arrows to move, Shift to run, Space to sleep and wake up, hold F by a chicken to eat it | Eating enough chickens, or lasting until time or shells run out |
 | Farmer | Move the mouse to aim, click to shoot | Finding every wolf |
 
 The farmer changes every round, and the host picks 1 to 3 wolves.

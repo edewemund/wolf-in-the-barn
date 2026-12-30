@@ -16,7 +16,7 @@ const S = {
   role: null, you: null, pack: [], playing: false, over: null,
   ents: new Map(), snap: null, cur: null,
   mouse: { x: W / 2, y: H / 2, in: false }, lastCur: 0,
-  keys: {}, sentIn: '', parts: [], pops: [], shake: 0, flash: 0,
+  keys: {}, held: {}, sentIn: '', warnLeft: 0, parts: [], pops: [], shake: 0, flash: 0,
 };
 
 // ---------- canvas sizing (sharp on high-DPI screens) ----------
@@ -90,6 +90,8 @@ function noise(dur, vol = .5) {
 }
 const sfx = {
   bell() { tone(880, 1.2, 'sine', .25); setTimeout(() => tone(1320, .9, 'sine', .12), 60); },
+  // two wooden knocks, higher on the last second before the bell
+  warn(left) { const f = left > 1 ? 330 : 440; tone(f, .16, 'triangle', .3, f * .7); setTimeout(() => tone(f, .16, 'triangle', .22, f * .7), 130); },
   bang() { noise(.35, .7); tone(90, .3, 'square', .25, 40); },
   squawk() { tone(700, .12, 'square', .1, 1200); setTimeout(() => tone(900, .15, 'square', .1, 500), 120); },
   win() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, .25, 'triangle', .15), i * 110)); },
@@ -129,7 +131,10 @@ function show(name) {
   for (const id of ['home', 'lobby', 'card', 'over']) $(id).hidden = id !== name;
   const inGame = name === 'game' || name === 'card' || name === 'over';
   $('hud').hidden = !inGame;
-  $('hint').hidden = name !== 'game';
+  $('hint').hidden = name !== 'game' || S.role === 'wolf'; // the wolf has key buttons instead
+  const keys = inGame && S.role === 'wolf';
+  $('keys').hidden = !keys;
+  document.body.classList.toggle('with-keys', keys);
 }
 
 function renderLobby() {
@@ -156,21 +161,22 @@ function renderLobby() {
 // ---------- round flow ----------
 function startRound(m) {
   S.role = m.role; S.you = m.you; S.pack = m.pack || []; S.over = null; S.playing = true;
-  S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0;
+  S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0; S.warnLeft = 0; S.held = {};
+  renderKeys();
   const tag = $('roleTag');
   tag.className = 'pill ' + m.role;
   tag.textContent = m.role === 'farmer' ? 'You are the farmer' : m.role === 'wolf' ? 'You are a wolf' : 'Spectating';
   const mates = S.pack.filter(p => p.id !== S.you).map(p => p.name);
   const text = {
     farmer: `There ${m.need > 3 ? 'are wolves' : 'is a wolf'} hiding as a sheep. Watch for anyone moving strangely and click to shoot. You have ${m.shells} shells. Shoot an innocent animal and you waste one.`,
-    wolf: `Your sheep has a yellow ring that only you can see. Blend in, copy the animals when the bell rings, and hold F next to a chicken to eat it. Eat ${m.need} chickens or survive until morning.${mates.length ? ' Your pack: ' + mates.join(', ') + '.' : ''}`,
+    wolf: `Your sheep has a yellow ring that only you can see. You get a 2-second warning before every bell, then copy what the animals do. The buttons below light up to help. Hold F next to a chicken to eat it. Eat ${m.need} chickens or survive until morning.${mates.length ? ' Your pack: ' + mates.join(', ') + '.' : ''}`,
     spectator: `${m.farmer} is the farmer. You can see the wolves (red rings). The farmer can't. Enjoy the show.`,
   }[m.role];
   $('cardTitle').textContent = { farmer: 'You are the farmer', wolf: 'You are the wolf', spectator: 'You are watching' }[m.role];
   $('cardText').textContent = text;
   $('hint').textContent = {
     farmer: 'Click to shoot  ·  watch for odd movement  ·  listen for chickens',
-    wolf: 'WASD / arrows move  ·  Shift run  ·  Space lie down  ·  hold F eat chicken',
+    wolf: '',
     spectator: 'Red rings show the wolves. The farmer can\'t see them.',
   }[m.role];
   cv.classList.toggle('aim', m.role === 'farmer');
@@ -215,7 +221,14 @@ function applySnap(m) {
     sh.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < m.shells ? '' : 'used'}"></i>`).join('') + ' shells';
   }
   const b = $('bell');
-  if (m.bell) { b.hidden = false; b.textContent = m.bell.label + ' ' + m.bell.left; } else b.hidden = true;
+  b.hidden = !m.bell && !m.warn;
+  b.classList.toggle('warn', !!m.warn);
+  if (m.warn) b.textContent = `${m.warn.label} in ${m.warn.left}...`;
+  else if (m.bell) b.textContent = `${m.bell.label}! ${m.bell.left}`;
+  const left = m.warn ? m.warn.left : 0;
+  if (left && left !== S.warnLeft) sfx.warn(left);
+  S.warnLeft = left;
+  renderKeys();
 }
 
 function onEvent(e) {
@@ -233,15 +246,53 @@ function onEvent(e) {
   }
 }
 
+// ---------- on-screen keys (wolf) ----------
+// Which buttons matter for each bell. "off" means: let go of these.
+const CUES = {
+  freeze: { off: ['move', 'run'] },
+  lie: { on: ['sleep'] },
+  trough: { on: ['move', 'run'] },
+  scatter: { on: ['move', 'run'] },
+};
+// "ready" = coming up, don't press yet. "lit" = do it now. "off" = hands off.
+function renderKeys() {
+  if (S.role !== 'wolf') return;
+  const { warn, bell } = S.snap || {};
+  const me = S.ents.get(S.you);
+  const asleep = !!me && !!(me.f & F.lying), dead = !!me && !!(me.f & F.dead);
+  const now = warn || bell, cue = (now && CUES[now.type]) || {};
+  const state = {};
+  for (const n of cue.on || []) state[n] = warn ? 'ready' : 'lit';
+  for (const n of cue.off || []) state[n] = 'off';
+  // Asleep: stay down through the Sleep bell, otherwise it is time to get up.
+  if (asleep) state.sleep = now && now.type === 'lie' ? '' : 'lit';
+  $('sleepText').textContent = asleep ? 'Wake up' : 'Sleep';
+  const w = wants();
+  for (const el of document.querySelectorAll('#keys [data-cue]')) {
+    const s = dead ? '' : state[el.dataset.cue] || '';
+    if (el.dataset.state !== s) el.dataset.state = s;
+  }
+  for (const b of document.querySelectorAll('#keys button')) b.classList.toggle('down', !!w[b.dataset.act]);
+  $('keys').classList.toggle('dead', dead);
+}
+
 // ---------- input ----------
+// What the wolf wants to do, from the keyboard or from the on-screen buttons.
+function wants() {
+  const k = S.keys, h = S.held;
+  return {
+    u: !!(k.KeyW || k.ArrowUp || h.u), d: !!(k.KeyS || k.ArrowDown || h.d),
+    l: !!(k.KeyA || k.ArrowLeft || h.l), r: !!(k.KeyD || k.ArrowRight || h.r),
+    run: !!(k.ShiftLeft || k.ShiftRight || h.run), eat: !!(k.KeyF || k.KeyE || h.eat),
+    sleep: !!(k.Space || h.sleep),
+  };
+}
 const typing = () => ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
 function sendInput(release) {
   if (S.role !== 'wolf') return;
-  const k = S.keys;
-  const m = release ? { t: 'in' } : {
-    t: 'in', u: k.KeyW || k.ArrowUp, d: k.KeyS || k.ArrowDown, l: k.KeyA || k.ArrowLeft, r: k.KeyD || k.ArrowRight,
-    run: k.ShiftLeft || k.ShiftRight, eat: k.KeyF || k.KeyE,
-  };
+  const { sleep, ...move } = wants(); // sleep is a single press, sent on its own
+  const m = release ? { t: 'in' } : { t: 'in', ...move };
+  renderKeys();
   const sig = JSON.stringify(m);
   if (sig !== S.sentIn) { S.sentIn = sig; send(m); }
 }
@@ -254,7 +305,24 @@ addEventListener('keydown', e => {
   S.keys[e.code] = true; sendInput();
 });
 addEventListener('keyup', e => { S.keys[e.code] = false; if (S.playing) sendInput(); });
-addEventListener('blur', () => { S.keys = {}; if (S.playing) sendInput(); });
+addEventListener('blur', () => { S.keys = {}; S.held = {}; if (S.playing) sendInput(); });
+
+// The on-screen buttons do the same as the keys, with a mouse or a finger.
+for (const b of document.querySelectorAll('#keys button')) {
+  const act = b.dataset.act;
+  const release = () => { if (S.held[act]) { S.held[act] = false; sendInput(); } };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (!S.playing) return;
+    if (S.screen === 'card') show('game');
+    b.setPointerCapture(e.pointerId); // still get the release if the finger slides off
+    S.held[act] = true;
+    if (act === 'sleep') send({ t: 'lie' });
+    sendInput();
+  });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, release);
+  b.addEventListener('contextmenu', e => e.preventDefault()); // long press on phones
+}
 
 function toWorld(e) {
   const r = cv.getBoundingClientRect();

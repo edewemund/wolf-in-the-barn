@@ -6,14 +6,23 @@ const CFG = {
   W: 960, H: 600, fence: 30,
   tickRate: 20,                 // simulation steps per second
   roundSec: 180,
-  bellEvery: [16, 28],          // seconds between bells (random in range)
+  bellEvery: [16, 28],          // seconds between bells (random in range, warning included)
+  warnSec: 2,                   // everyone is told which bell is coming this long before it rings
   react: [0.15, 0.9],           // how late bots react to the bell (seconds)
+  resume: [0.1, 1.3],           // how late bots go back to normal after it (seconds)
   eatSec: 1.6, eatRange: 28,
   shotCooldown: 0.9,
-  extraShells: 2,               // shells = wolves + extraShells
+  extraShells: 3,               // shells = wolves + extraShells
   counts: { sheep: 12, pig: 5, chicken: 7 },
   speed: { sheep: 36, pig: 28, chicken: 50 },
   runMul: 2.3,
+  // How bodies move. Bots and players share these, so nobody stands out.
+  accel:   { sheep: 110, pig: 90, chicken: 260 },  // speeding up, pixels/s per second
+  brake:   { sheep: 170, pig: 150, chicken: 300 }, // slowing down
+  turn:    { sheep: 3.2, pig: 2.8, chicken: 6 },   // fastest turn, radians per second
+  turnAcc: { sheep: 18, pig: 16, chicken: 45 },    // how quickly a turn builds up
+  drift: 0.35,                  // how far a walking animal weaves off its line (radians)
+  pace: 0.1,                    // how much its speed rises and falls (0.1 = 10%)
   hitRadius: { sheep: 15, pig: 15, chicken: 10 },
   trough: { x: 110, y: 30, w: 180, h: 30 },
   hen: { x: 820, y: 470, w: 110, h: 100 },
@@ -21,10 +30,10 @@ const CFG = {
 };
 
 const BELLS = {
-  freeze:  { dur: 4,   label: 'Freeze!' },
-  lie:     { dur: 5,   label: 'Lie down!' },
-  trough:  { dur: 9,   label: 'Dinner at the trough!' },
-  scatter: { dur: 2.5, label: 'Scatter!' },
+  freeze:  { dur: 4,   label: 'Freeze' },
+  lie:     { dur: 5,   label: 'Sleep' },
+  trough:  { dur: 9,   label: 'Run to the trough' },
+  scatter: { dur: 2.5, label: 'Scatter' },
 };
 const BELL_TYPES = Object.keys(BELLS);
 const KIND_CODE = { sheep: 0, pig: 1, chicken: 2 };
@@ -35,6 +44,11 @@ const F = { moving: 1, lying: 2, dead: 4, wolf: 8, struggle: 16, running: 32 };
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = r => Math.atan2(Math.sin(r), Math.cos(r)); // any angle -> -PI..PI
+const EDGE = CFG.fence + 8;   // closest an animal's centre gets to the outside
+const STILL = 4;              // slower than this counts as standing
+const inBuilding = (x, y, pad) => [CFG.trough, CFG.hen].some(r =>
+  x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad);
 
 function randomSpot(kind) {
   const m = CFG.fence + 20;
@@ -57,7 +71,9 @@ class Game {
     this.cool = 0;
     this.eaten = 0;
     this.bell = null;
-    this.nextBell = rand(...CFG.bellEvery);
+    this.warn = null;           // the announced bell that has not rung yet
+    this.nextBell = rand(...CFG.bellEvery) - CFG.warnSec; // seconds until the next warning
+    this.time = 0;
     this.farmerCursor = null;
 
     let id = 0;
@@ -67,8 +83,11 @@ class Game {
         this.animals.push({
           id: id++, kind, x: p.x, y: p.y, dir: rand(0, Math.PI * 2),
           state: 'idle', t: rand(0, 3), tx: p.x, ty: p.y,
-          alive: true, eaten: false, lying: false, moving: false, running: false,
-          owner: null, inBell: false, react: 0, struggle: false, eatT: 0, eatId: -1,
+          v: 0, w: 0,           // current speed and turning speed
+          sway: [rand(0.5, 1.1), rand(0, 7), rand(1.6, 2.4), rand(0, 7), rand(0.3, 0.8), rand(0, 7)],
+          alive: true, eaten: false, wantLie: false, lying: false, moving: false, running: false,
+          owner: null, struggle: false, eatT: 0, eatId: -1,
+          giveUp: 0, act: null, heard: null, react: 0, resume: 0, heading: 0, runTo: 0, // bot brain
         });
       }
     }
@@ -100,7 +119,7 @@ class Game {
       if (msg.t === 'in') {
         this.inputs[pid] = { u: !!msg.u, d: !!msg.d, l: !!msg.l, r: !!msg.r, run: !!msg.run, eat: !!msg.eat };
       } else if (msg.t === 'lie') {
-        a.lying = !a.lying;
+        a.wantLie = !a.wantLie;
       }
     } else if (p.role === 'farmer') {
       if (msg.t === 'cur') this.farmerCursor = { x: +msg.x || 0, y: +msg.y || 0 };
@@ -122,7 +141,8 @@ class Game {
     const ev = { t: 'shot', x: Math.round(x), y: Math.round(y), id: hit ? hit.id : null, wolf: false, name: null };
     if (hit) {
       hit.alive = false;
-      hit.moving = hit.running = hit.lying = false;
+      hit.moving = hit.running = hit.lying = hit.wantLie = false;
+      hit.v = hit.w = 0;
       if (hit.owner !== null) {
         ev.wolf = true;
         const owner = this.players.find(pl => pl.id === hit.owner);
@@ -141,7 +161,7 @@ class Game {
     if (!p) return;
     if (p.role === 'farmer') return this.end('wolves', 'The farmer left the game.');
     const a = this.animals.find(a => a.owner === pid);
-    if (a) { a.owner = null; a.state = 'idle'; a.t = 1; }
+    if (a) { a.owner = null; a.wantLie = false; a.state = 'idle'; a.t = 1; }
     p.role = 'spectator';
     if (p.role !== 'farmer' && this.wolfAnimals().filter(a => a.alive).length === 0 && !this.over)
       this.end('farmer', 'All the wolves left.');
@@ -161,28 +181,29 @@ class Game {
   step(dt) {
     if (this.over) return;
     this.left -= dt;
+    this.time += dt;
     this.cool = Math.max(0, this.cool - dt);
     if (this.left <= 0) { this.left = 0; return this.end('wolves', 'The wolves survived until morning.'); }
 
-    // Bell timer
+    // Bells: quiet -> warning (nobody reacts yet) -> bell -> quiet
     if (this.bell) {
       this.bell.left -= dt;
       if (this.bell.left <= 0) {
         this.bell = null;
-        this.nextBell = rand(...CFG.bellEvery);
-        for (const a of this.animals) {
-          if (a.owner !== null) continue;
-          if (a.inBell) { a.inBell = false; a.lying = false; a.state = 'idle'; a.t = rand(0.5, 2); }
-        }
+        this.nextBell = rand(...CFG.bellEvery) - CFG.warnSec;
+      }
+    } else if (this.warn) {
+      this.warn.left -= dt;
+      if (this.warn.left <= 0) {
+        const type = this.warn.type;
+        this.warn = null;
+        this.bell = { type, left: BELLS[type].dur };
+        this.events.push({ t: 'bell', type, label: BELLS[type].label });
+        for (const a of this.animals) { a.react = rand(...CFG.react); a.resume = rand(...CFG.resume); }
       }
     } else {
       this.nextBell -= dt;
-      if (this.nextBell <= 0) {
-        const type = pick(BELL_TYPES);
-        this.bell = { type, left: BELLS[type].dur };
-        this.events.push({ t: 'bell', type, label: BELLS[type].label });
-        for (const a of this.animals) { a.inBell = false; a.react = rand(...CFG.react); }
-      }
+      if (this.nextBell <= 0) this.warn = { type: pick(BELL_TYPES), left: CFG.warnSec };
     }
 
     for (const a of this.animals) a.struggle = false;
@@ -194,21 +215,53 @@ class Game {
     this.separate();
   }
 
+  // The one and only way an animal moves. Bots and players both come through
+  // here, so speed, turning, starting and stopping always look the same.
+  // heading: which way it wants to go (null = no wish), speed: how fast (0 = stop).
+  steer(a, heading, speed, dt) {
+    if (a.wantLie) { speed = 0; heading = null; }
+    if (a.lying && !a.wantLie) a.lying = false;
+
+    if (heading !== null && speed > 0) {
+      // Nothing alive walks a ruler-straight line: weave a little.
+      const [f1, p1, f2, p2, f3, p3] = a.sway, t = this.time;
+      heading += CFG.drift * (0.7 * Math.sin(f1 * t + p1) + 0.3 * Math.sin(f2 * t + p2));
+      speed *= 1 + CFG.pace * Math.sin(f3 * t + p3);
+      // Close to the fence, ease off and turn along it instead of pushing into it.
+      let hx = Math.cos(heading), hy = Math.sin(heading);
+      const room = d => clamp(d / 30, 0, 1);
+      hx *= room(hx < 0 ? a.x - EDGE : CFG.W - EDGE - a.x);
+      hy *= room(hy < 0 ? a.y - EDGE : CFG.H - EDGE - a.y);
+      const free = Math.hypot(hx, hy);
+      if (free < 0.12) { heading = null; speed = 0; }
+      else { heading = Math.atan2(hy, hx); speed *= free; }
+    }
+
+    // Turning: speeds up, holds, then eases out as the body lines up.
+    const err = heading === null ? 0 : wrap(heading - a.dir);
+    const wantW = clamp(err * 5, -CFG.turn[a.kind], CFG.turn[a.kind]);
+    const dw = CFG.turnAcc[a.kind] * dt;
+    a.w += clamp(wantW - a.w, -dw, dw);
+    a.dir = wrap(a.dir + a.w * dt);
+
+    // Speed: builds up and dies down gradually, and drops in sharp turns.
+    const goal = speed * clamp(Math.cos(err), 0.2, 1);
+    a.v += clamp(goal - a.v, -CFG.brake[a.kind] * dt, CFG.accel[a.kind] * dt);
+    a.x += Math.cos(a.dir) * a.v * dt;
+    a.y += Math.sin(a.dir) * a.v * dt;
+
+    if (a.wantLie && a.v < STILL) { a.v = a.w = 0; a.lying = true; }
+    a.moving = a.v >= STILL;
+    a.running = a.v > CFG.speed[a.kind] * 1.35;
+  }
+
   stepWolf(a, dt) {
     const k = this.inputs[a.owner] || {};
-    let vx = (k.r ? 1 : 0) - (k.l ? 1 : 0);
-    let vy = (k.d ? 1 : 0) - (k.u ? 1 : 0);
-    a.moving = false; a.running = false;
-    if (!a.lying && (vx || vy)) {
-      const len = Math.hypot(vx, vy);
-      const sp = CFG.speed.sheep * (k.run ? CFG.runMul : 1);
-      a.x += vx / len * sp * dt;
-      a.y += vy / len * sp * dt;
-      a.dir = Math.atan2(vy, vx);
-      a.moving = true; a.running = !!k.run;
-    }
+    const vx = (k.r ? 1 : 0) - (k.l ? 1 : 0);
+    const vy = (k.d ? 1 : 0) - (k.u ? 1 : 0);
+    const walking = vx !== 0 || vy !== 0;
     // Eating: hold eat while standing next to a chicken.
-    if (k.eat && !a.moving && !a.lying) {
+    if (k.eat && !walking && !a.moving && !a.lying && !a.wantLie) {
       // Stick with the chicken we already started eating, so two chickens
       // standing close together can't keep resetting the progress.
       let target = this.animals.find(c => c.id === a.eatId && c.alive && Math.hypot(c.x - a.x, c.y - a.y) < CFG.eatRange) || null;
@@ -222,7 +275,7 @@ class Game {
         if (a.eatId !== target.id) { a.eatId = target.id; a.eatT = 0; }
         a.eatT += dt;
         target.struggle = true;
-        a.dir = Math.atan2(target.y - a.y, target.x - a.x);
+        this.steer(a, Math.atan2(target.y - a.y, target.x - a.x), 0, dt); // turn to face it
         if (a.eatT >= CFG.eatSec) {
           target.alive = false; target.eaten = true;
           this.eaten++;
@@ -234,74 +287,92 @@ class Game {
       }
     }
     a.eatT = 0; a.eatId = -1;
+    if (walking) this.steer(a, Math.atan2(vy, vx), CFG.speed.sheep * (k.run ? CFG.runMul : 1), dt);
+    else this.steer(a, null, 0, dt);
   }
 
   stepBot(a, dt) {
-    const sp = CFG.speed[a.kind];
-    a.running = false;
-    if (a.struggle) { a.moving = false; return; } // being eaten: frozen in fear
+    const walk = CFG.speed[a.kind], run = walk * CFG.runMul;
+    if (a.struggle) return this.steer(a, null, 0, dt); // being eaten: frozen in fear
 
-    if (this.bell && !a.inBell) {
+    // Each bot hears the bell a little late, and also stops a little late.
+    if (this.bell && a.heard !== this.bell) {
       a.react -= dt;
-      if (a.react <= 0) this.startBell(a, this.bell.type);
+      if (a.react <= 0) { a.heard = this.bell; this.startBell(a, this.bell.type); }
     }
-    if (this.bell && a.inBell) {
-      const type = this.bell.type;
-      if (type === 'freeze' || type === 'lie') { a.moving = false; return; }
-      if (type === 'scatter') {
-        a.x += Math.cos(a.dir) * sp * CFG.runMul * dt;
-        a.y += Math.sin(a.dir) * sp * CFG.runMul * dt;
-        a.moving = true; a.running = true;
-        return;
-      }
-      if (type === 'trough' && a.kind !== 'chicken') { this.walkTo(a, sp * 1.4, dt, true); return; }
+    if (a.act && this.bell !== a.heard) {
+      a.resume -= dt;
+      if (a.resume <= 0) { a.act = null; a.wantLie = false; a.state = 'idle'; a.t = rand(0.3, 3); }
     }
 
-    // Normal life: graze for a while, then wander to a new spot.
-    if (a.state === 'idle') {
-      a.moving = false;
-      a.t -= dt;
-      if (a.t <= 0) {
-        const p = randomSpot(a.kind);
-        const reach = a.kind === 'chicken' ? 70 : 160;
-        a.tx = clamp(p.x, a.x - reach, a.x + reach);
-        a.ty = clamp(p.y, a.y - reach, a.y + reach);
-        a.state = 'walk';
-      }
-    } else {
-      this.walkTo(a, sp, dt, false);
+    if (a.act === 'freeze' || a.act === 'lie') return this.steer(a, null, 0, dt);
+    if (a.act === 'scatter') {
+      // Bounce off the fence by choosing a new way to run, then turning into it.
+      const near = EDGE + 35, hx = Math.cos(a.heading), hy = Math.sin(a.heading);
+      if ((a.x < near && hx < 0) || (a.x > CFG.W - near && hx > 0)) a.heading = Math.PI - a.heading;
+      if ((a.y < near && hy < 0) || (a.y > CFG.H - near && hy > 0)) a.heading = -a.heading;
+      return this.steer(a, a.heading, run, dt);
     }
+    if (a.act === 'trough') {
+      // Gallop over, walk the last bit, then stay put.
+      if (a.state === 'walk' && this.goTo(a, Math.hypot(a.tx - a.x, a.ty - a.y) > a.runTo ? run : walk, dt)) a.state = 'idle';
+      if (a.state !== 'walk') this.steer(a, null, 0, dt);
+      return;
+    }
+
+    // Normal life: graze for a while, then wander somewhere.
+    if (a.state === 'idle') {
+      this.steer(a, null, 0, dt);
+      a.t -= dt;
+      if (a.t <= 0) this.wander(a);
+    } else if (this.goTo(a, walk, dt)) {
+      // Sometimes carry straight on to another spot, which makes longer, bendy walks.
+      if (Math.random() < 0.35) this.wander(a);
+      else { a.state = 'idle'; a.t = this.pause(a.kind); }
+    }
+  }
+
+  // Mostly ordinary pauses, with some very short stops and some long grazes.
+  pause(kind) {
+    if (kind === 'chicken') return Math.random() < 0.8 ? rand(0.2, 1.6) : rand(1.6, 4);
+    const r = Math.random();
+    return r < 0.3 ? rand(0.25, 1) : r < 0.8 ? rand(1, 4) : rand(4, 8);
+  }
+
+  // Pick the next place to walk to, usually roughly ahead.
+  wander(a) {
+    const hen = a.kind === 'chicken', c = CFG.chickenArea;
+    const box = hen ? [c.x, c.y, c.x + c.w, c.y + c.h] : [EDGE + 12, CFG.trough.y + CFG.trough.h + 20, CFG.W - EDGE - 12, CFG.H - EDGE - 12];
+    let spot = null;
+    for (let i = 0; i < 8 && !spot; i++) {
+      const ang = a.dir + (Math.random() < 0.75 ? rand(-1.6, 1.6) : rand(-Math.PI, Math.PI));
+      const far = hen ? rand(20, 80) : rand(40, 200);
+      const x = a.x + Math.cos(ang) * far, y = a.y + Math.sin(ang) * far;
+      if (x > box[0] && x < box[2] && y > box[1] && y < box[3] && !inBuilding(x, y, 12)) spot = { x, y };
+    }
+    while (!spot || inBuilding(spot.x, spot.y, 12)) spot = randomSpot(a.kind);
+    a.tx = spot.x; a.ty = spot.y; a.state = 'walk';
+    a.giveUp = Math.hypot(a.tx - a.x, a.ty - a.y) / CFG.speed[a.kind] * 1.5 + 2;
+  }
+
+  // Walk towards tx,ty. Returns true on arrival, or when it gives up (blocked).
+  goTo(a, speed, dt) {
+    a.giveUp -= dt;
+    this.steer(a, Math.atan2(a.ty - a.y, a.tx - a.x), speed, dt);
+    return a.giveUp <= 0 || Math.hypot(a.tx - a.x, a.ty - a.y) < 14;
   }
 
   startBell(a, type) {
-    a.inBell = true;
-    if (type === 'lie') a.lying = true;
-    if (type === 'scatter') {
-      const away = Math.atan2(a.y - CFG.H / 2, a.x - CFG.W / 2);
-      a.dir = away + rand(-0.8, 0.8);
-    }
+    if (type === 'trough' && a.kind === 'chicken') return; // chickens don't eat there
+    a.act = type;
+    if (type === 'lie') a.wantLie = true;
+    if (type === 'scatter') a.heading = Math.atan2(a.y - CFG.H / 2, a.x - CFG.W / 2) + rand(-0.8, 0.8);
     if (type === 'trough') {
       const t = CFG.trough;
       a.tx = rand(t.x + 8, t.x + t.w - 8);
-      a.ty = t.y + t.h + rand(10, 45);
-      a.state = 'walk';
+      a.ty = t.y + t.h + rand(14, 48);
+      a.state = 'walk'; a.runTo = rand(40, 130); a.giveUp = 30;
     }
-  }
-
-  walkTo(a, sp, dt, stayWhenArrived) {
-    const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
-    if (d < 4) {
-      a.moving = false;
-      if (!stayWhenArrived && a.state === 'walk') {
-        a.state = 'idle';
-        a.t = a.kind === 'chicken' ? rand(0.3, 1.6) : rand(1, 4.5);
-      }
-      return;
-    }
-    const step = Math.min(d, sp * dt);
-    a.x += dx / d * step; a.y += dy / d * step;
-    a.dir = Math.atan2(dy, dx);
-    a.moving = true;
   }
 
   // Keep animals from overlapping each other, the fence and the buildings.
@@ -319,7 +390,7 @@ class Game {
         }
       }
     }
-    const m = CFG.fence + 8;
+    const m = EDGE;
     for (const a of live) {
       for (const r of [CFG.trough, CFG.hen]) {
         const x0 = r.x - 8, x1 = r.x + r.w + 8, y0 = r.y - 8, y1 = r.y + r.h + 8;
@@ -330,14 +401,16 @@ class Game {
           if (opts[0]) a[opts[0][2]] = opts[0][1];
         }
       }
-      if (a.x < m || a.x > CFG.W - m) { a.x = clamp(a.x, m, CFG.W - m); if (a.running) a.dir = Math.PI - a.dir; }
-      if (a.y < m || a.y > CFG.H - m) { a.y = clamp(a.y, m, CFG.H - m); if (a.running) a.dir = -a.dir; }
+      if (a.x < m || a.x > CFG.W - m) a.x = clamp(a.x, m, CFG.W - m);
+      if (a.y < m || a.y > CFG.H - m) a.y = clamp(a.y, m, CFG.H - m);
     }
   }
 
   // --- what each player is allowed to see ---------------------------------
   // The farmer must never learn which sheep is a wolf, so their snapshot
-  // contains no wolf info at all. Wolves see their pack; spectators see all.
+  // contains no wolf info at all. Position, direction and flags come out of
+  // steer() the same way for everyone; never add inputs, speeds or "wantLie".
+  // Wolves see their pack; spectators see all.
   snapshot(pid) {
     const p = this.players.find(p => p.id === pid);
     const role = p ? p.role : 'spectator';
@@ -358,6 +431,7 @@ class Game {
     return {
       t: 's', left: Math.ceil(this.left), shells: this.shells, eaten: this.eaten, need: this.need,
       bell: this.bell ? { type: this.bell.type, label: BELLS[this.bell.type].label, left: Math.ceil(this.bell.left) } : null,
+      warn: this.warn ? { type: this.warn.type, label: BELLS[this.warn.type].label, left: Math.ceil(this.warn.left) } : null,
       cur: role === 'farmer' ? null : this.farmerCursor,
       a,
     };
