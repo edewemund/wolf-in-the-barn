@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Wolf in the Barn</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
@@ -35,6 +35,7 @@
   <!-- Wolf controls. Real buttons, so they also work with a mouse or a finger.
        tabindex -1: every one has its own key already, and Space must not press a focused button. -->
   <div id="keys" hidden role="group" aria-label="Wolf controls">
+    <div id="stick" data-cue="move" aria-label="Joystick: drag to walk"><div id="base"><div id="knob"></div></div></div>
     <div class="moves" data-cue="move">
       <button tabindex="-1" data-act="u" aria-label="Move up">W</button>
       <button tabindex="-1" data-act="l" aria-label="Move left">A</button>
@@ -46,6 +47,9 @@
     <button tabindex="-1" data-act="sleep" data-cue="sleep"><kbd>SPACE</kbd><span id="sleepText">Sleep</span></button>
     <button tabindex="-1" data-act="eat" data-cue="eat"><kbd>F</kbd>Eat</button>
   </div>
+
+  <button id="shoot" tabindex="-1" hidden>Shoot</button>
+  <div id="turn" role="status"><div><div id="phone" aria-hidden="true"></div>Turn your phone sideways to play</div></div>
 
   <div id="coach" hidden><span id="coachText" role="status"></span><button id="coachQuit" tabindex="-1">Leave practice</button></div>
 
@@ -80,7 +84,7 @@
     <details>
       <summary>How to play</summary>
       <p><b>Farmer:</b> one of the sheep is a wolf in disguise (sometimes more than one). Watch for anyone moving strangely. Click to shoot. Shoot an innocent animal and you waste a shell.</p>
-      <p><b>Wolf:</b> you're dressed as a sheep, and you're here to eat the chickens in the yard by the hen house. Move with WASD or arrows, hold Shift to run. You hear a warning 2 seconds before each bell. When it rings, do what the animals do: freeze, sleep (Space), run to the trough or scatter. Don't move early, the animals wait for the bell. Stand next to a chicken and hold F to eat it. Eat enough of them, or stay hidden until time runs out, and you win.</p>
+      <p><b>Wolf:</b> you're dressed as a sheep, and you're here to eat the chickens in the yard by the hen house. Move with WASD or arrows, hold Shift to run. You hear a warning 2 seconds before each bell. When it rings, do what the animals do: freeze, sleep (Space), run to the trough or scatter. Don't move early, the animals wait for the bell. On a phone, use the joystick and the buttons instead. Stand next to a chicken and hold F to eat it. Eat enough of them, or stay hidden until time runs out, and you win.</p>
       <p><b>Everyone else</b> spectates and can see the wolves. Shout at the farmer.</p>
       <p>The farmer role rotates every round.</p>
     </details>

@@ -251,4 +251,16 @@ test('practice teaches walk, sleep, wake and eat, and repeats a missed bell', ()
   assert.ok(!g.over);
 });
 
+test('joystick: any angle works, nonsense is ignored', () => {
+  const g = new Game(players()); g.nextBell = 999;
+  const w = g.animals.find(a => a.owner === 2);
+  const heading = a => { w.x = 480; w.y = 300; g.input(2, { t: 'in', a }); run(g, 2); let sx = 0, sy = 0; for (let i = 0; i < 200; i++) { w.x = 480; w.y = 300; g.step(0.05); sx += Math.cos(w.dir); sy += Math.sin(w.dir); } return Math.atan2(sy, sx); };
+  assert.ok(Math.abs(heading(0.4) - 0.4) < 0.35);
+  assert.ok(Math.abs(heading(0.4 + Math.PI * 8) - 0.4) < 0.35);
+  for (const bad of [NaN, Infinity, '1', null, {}, [2]]) {
+    g.input(2, { t: 'in', a: bad }); run(g, 1);
+    assert.ok(!w.moving && Number.isFinite(w.x) && Number.isFinite(w.dir));
+  }
+});
+
 console.log(`\n${passed} tests passed`);

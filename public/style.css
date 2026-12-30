@@ -6,7 +6,7 @@ body{background:#2d1a12;color:#2b1d14;font:16px/1.5 Nunito,system-ui,sans-serif;
 #c.aim{cursor:none}
 [hidden]{display:none!important}
 
-.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,92%);max-height:94%;overflow:auto;background:#fff8ec;border:4px solid #2b1d14;border-radius:18px;padding:22px 24px;box-shadow:8px 8px 0 #2b1d14;text-align:center}
+.panel{z-index:5;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,92%);max-height:94vh;max-height:94dvh;overflow:auto;background:#fff8ec;border:4px solid #2b1d14;border-radius:18px;padding:22px 24px;box-shadow:8px 8px 0 #2b1d14;text-align:center}
 h1,h2{font-family:'Lilita One',Nunito,sans-serif;font-weight:400;margin:0 0 6px;line-height:1.05;color:#b3261e}
 h1{font-size:clamp(34px,5vw,48px)}
 h2{font-size:34px}
@@ -74,5 +74,37 @@ body.with-keys #stage{width:min(100vw,calc((100vh - 76px)*1.6));margin-bottom:76
 @keyframes ready{to{transform:translateY(-4px)}}
 
 @media(max-width:820px){body.with-keys #stage{width:min(100vw,calc((100vh - 140px)*1.6));margin-bottom:140px}#keys{flex-wrap:wrap}}
+/* ---------- phones ---------- */
+#stick,#shoot,#turn{display:none}
+body.touch{--gut:calc(clamp(94px,14vw,132px) + max(env(safe-area-inset-left),env(safe-area-inset-right)));-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.touch.in-game{touch-action:none;overscroll-behavior:none}
+/* the field shrinks a little so both thumbs get a strip of their own */
+body.touch.in-game #stage{width:min(calc(100vw - 2*var(--gut)),160vh);width:min(calc(100vw - 2*var(--gut)),160dvh);margin:0}
+body.touch #keys{position:fixed;inset:0;transform:none;width:auto;max-width:none;display:block;pointer-events:none;z-index:4}
+body.touch .moves,body.touch #keys kbd{display:none}
+body.touch #stick{display:block;position:absolute;left:0;bottom:0;width:var(--gut);height:78%;pointer-events:auto;touch-action:none}
+#base{position:absolute;left:50%;bottom:14px;width:88px;height:88px;margin-left:-44px;border-radius:50%;border:3px solid #a0703f;background:rgba(255,248,236,.16);display:grid;place-items:center}
+#knob{width:46px;height:46px;border-radius:50%;background:#fff8ec;border:3px solid #120a06;box-shadow:0 4px 0 #a0703f}
+#keys #stick[data-state=ready] #base{border-color:#ffd23f;border-style:dashed}
+#keys #stick[data-state=lit] #base{border-color:#ffd23f;box-shadow:0 0 22px 4px rgba(255,210,63,.65)}
+#keys #stick[data-state=lit] #knob{background:#ffd23f}
+#keys #stick[data-state=off]{opacity:.32}
+body.touch #keys>button,body.touch #shoot{position:absolute;right:calc(8px + env(safe-area-inset-right));width:calc(var(--gut) - 16px - env(safe-area-inset-right));min-width:0;height:27%;padding:4px;justify-content:center;text-align:center;font-size:16px;pointer-events:auto;white-space:normal}
+body.touch #keys>button[data-act=eat]{top:5%}
+body.touch #keys>button[data-act=sleep]{top:36%}
+body.touch #keys>button[data-act=run]{top:67%}
+body.touch #shoot{display:block;position:fixed;z-index:4;height:38%;bottom:12%;background:#b3261e;color:#fff;border-color:#120a06;font:400 22px 'Lilita One',Nunito,sans-serif;box-shadow:0 5px 0 #6e1b14;touch-action:none}
+body.touch #shoot:active{transform:translateY(4px);box-shadow:0 1px 0 #6e1b14}
+body.touch.in-game #sound{position:fixed;left:calc(8px + env(safe-area-inset-left));top:8px;bottom:auto}
+body.touch #hud{inset:4px 4px auto}
+body.touch .pill{font-size:11px;padding:1px 8px;border-width:2px}
+body.touch #bell{font-size:17px;padding:2px 12px;border-width:2px}
+body.touch #coach{bottom:8px;font-size:13px;padding:6px 8px 6px 12px;gap:8px;width:92%}
+body.touch #coach button{font-size:12px;padding:4px 8px}
+@media(orientation:portrait){body.touch.in-game #turn{display:grid;place-items:center;position:fixed;inset:0;z-index:9;background:#2d1a12;color:#fff8ec;text-align:center;font:400 26px/1.25 'Lilita One',Nunito,sans-serif;padding:30px}}
+#phone{width:52px;height:92px;border:5px solid #ffd23f;border-radius:12px;margin:0 auto 26px;animation:turn 1.8s ease-in-out infinite}
+@keyframes turn{0%,20%{transform:none}60%,100%{transform:rotate(90deg)}}
+@media(max-height:480px){.panel{width:min(560px,92%);padding:12px 20px}h1{font-size:32px}h2{font-size:26px}#cardPic{display:none}.tag{margin-bottom:6px}#cardText{margin:4px 0}#cardList{font-size:15px;line-height:1.35}button.big{margin-top:8px}}
+
 @media(max-width:600px){.pill{font-size:12px;padding:3px 8px}#roomCode{font-size:48px}}
-@media(prefers-reduced-motion:reduce){button:active{transform:none}#keys button{animation:none!important}}
+@media(prefers-reduced-motion:reduce){button:active{transform:none}#keys button,#phone{animation:none!important}}

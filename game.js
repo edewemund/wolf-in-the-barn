@@ -128,7 +128,8 @@ class Game {
       const a = this.animals.find(a => a.owner === pid);
       if (!a || !a.alive) return;
       if (msg.t === 'in') {
-        this.inputs[pid] = { u: !!msg.u, d: !!msg.d, l: !!msg.l, r: !!msg.r, run: !!msg.run, eat: !!msg.eat };
+        this.inputs[pid] = { u: !!msg.u, d: !!msg.d, l: !!msg.l, r: !!msg.r, run: !!msg.run, eat: !!msg.eat,
+          a: Number.isFinite(msg.a) ? wrap(msg.a) : null }; // a: joystick direction, any angle
       } else if (msg.t === 'lie') {
         a.wantLie = !a.wantLie;
       }
@@ -307,7 +308,7 @@ class Game {
     const k = this.inputs[a.owner] || {};
     const vx = (k.r ? 1 : 0) - (k.l ? 1 : 0);
     const vy = (k.d ? 1 : 0) - (k.u ? 1 : 0);
-    const walking = vx !== 0 || vy !== 0;
+    const stick = Number.isFinite(k.a), walking = stick || vx !== 0 || vy !== 0;
     // Eating: hold eat while standing next to a chicken.
     if (k.eat && this.canEat() && !walking && !a.moving && !a.lying && !a.wantLie) {
       const target = this.chickenInReach(a);
@@ -327,7 +328,7 @@ class Game {
       }
     }
     a.eatT = 0; a.eatId = -1;
-    if (walking) this.steer(a, Math.atan2(vy, vx), CFG.speed.sheep * (k.run ? CFG.runMul : 1), dt);
+    if (walking) this.steer(a, stick ? k.a : Math.atan2(vy, vx), CFG.speed.sheep * (k.run ? CFG.runMul : 1), dt);
     else this.steer(a, null, 0, dt);
   }
 

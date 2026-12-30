@@ -16,7 +16,7 @@ const S = {
   role: null, practice: false, start: null, you: null, pack: [], playing: false, over: null,
   ents: new Map(), snap: null, cur: null,
   mouse: { x: W / 2, y: H / 2, in: false }, lastCur: 0,
-  keys: {}, held: {}, sentIn: '', warnLeft: 0, parts: [], pops: [], shake: 0, flash: 0,
+  keys: {}, held: {}, stick: null, touch: false, sentIn: '', warnLeft: 0, parts: [], pops: [], shake: 0, flash: 0,
 };
 
 // ---------- canvas sizing (sharp on high-DPI screens) ----------
@@ -121,10 +121,12 @@ function show(name) {
   const inGame = name === 'game' || name === 'card' || name === 'over';
   $('hud').hidden = !inGame;
   $('coach').hidden = !(S.practice && name === 'game');
-  $('hint').hidden = name !== 'game' || S.role === 'wolf'; // the wolf has key buttons instead
+  $('hint').hidden = name !== 'game' || !$('hint').textContent; // the wolf has key buttons instead
   const keys = inGame && S.role === 'wolf';
   $('keys').hidden = !keys;
   document.body.classList.toggle('with-keys', keys);
+  document.body.classList.toggle('in-game', inGame);
+  $('shoot').hidden = !(name === 'game' && S.role === 'farmer');
   $('eatenPill').hidden = S.role === 'wolf'; // it is already in the wolf's goal
   $('stats').hidden = S.practice; // no clock, shells or score while practising
 }
@@ -153,7 +155,8 @@ function renderLobby() {
 // ---------- round flow ----------
 function startRound(m) {
   S.role = m.role; S.practice = !!m.practice; S.start = m; S.you = m.you; S.pack = m.pack || []; S.over = null; S.playing = true;
-  S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0; S.warnLeft = 0; S.held = {};
+  S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0; S.warnLeft = 0; S.held = {}; S.stick = null;
+  S.mouse = { x: W / 2, y: H / 2, in: S.touch };
   renderKeys();
   const tag = $('roleTag');
   tag.className = 'pill ' + m.role;
@@ -167,14 +170,14 @@ function startRound(m) {
     spectator: `${m.farmer} is the farmer. Red rings show you the wolves. The farmer can't see them.`,
   }[m.role];
   const list = {
-    farmer: ['Look for a sheep that moves oddly or answers the bell too early or too late.', `Click to shoot. You have ${m.shells} shells.`, 'A chicken that shakes is being eaten!', 'If you run out of time or shells, the wolves win.'],
-    wolf: [`Win by eating ${m.need} chickens${mates.length ? ' together' : ''}. Stand next to one and hold F.`, 'Or stay hidden until the time runs out.', 'When the bell rings, do what the other animals do.'],
+    farmer: ['Look for a sheep that moves oddly or answers the bell too early or too late.', `${S.touch ? 'Drag anywhere to aim, then tap Shoot' : 'Click to shoot'}. You have ${m.shells} shells.`, 'A chicken that shakes is being eaten!', 'If you run out of time or shells, the wolves win.'],
+    wolf: [`Win by eating ${m.need} chickens${mates.length ? ' together' : ''}. Stand next to one and hold ${S.touch ? 'Eat' : 'F'}.`, 'Or stay hidden until the time runs out.', 'When the bell rings, do what the other animals do.'],
     spectator: [],
   }[m.role];
   $('cardList').replaceChildren(...list.map(t => Object.assign(document.createElement('li'), { textContent: t })));
   drawCardPic(m.role);
   $('hint').textContent = {
-    farmer: 'Click to shoot  ·  watch for odd movement  ·  listen for chickens',
+    farmer: S.touch ? '' : 'Click to shoot  ·  watch for odd movement  ·  listen for chickens',
     wolf: '',
     spectator: 'Red rings show the wolves. The farmer can\'t see them.',
   }[m.role];
@@ -203,6 +206,13 @@ const COACH = {
   wake: 'Nice. Stay asleep until the others get up, then press SPACE to wake up.',
   eat: 'Now what you came for. Walk up to a chicken, stand still and hold F until it\'s gone.',
   done: 'That\'s all there is to it. In a real round a farmer is watching, so blend in!',
+};
+const COACH_TOUCH = {
+  ...COACH,
+  walk: 'This sheep with the yellow ring is you, a wolf in disguise. Drag the joystick on the left to walk.',
+  sleep: 'The farmer watches who misses the bell. Wait until it rings, then tap Sleep.',
+  wake: 'Nice. Stay asleep until the others get up, then tap Wake up.',
+  eat: 'Now what you came for. Walk up to a chicken, stand still and hold Eat until it\'s gone.',
 };
 function endPractice(done) {
   if (!S.practice) return;
@@ -255,7 +265,8 @@ function applySnap(m) {
     sh.dataset.v = m.shells + '/' + total;
     sh.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < m.shells ? '' : 'used'}"></i>`).join('') + ' shells';
   }
-  if (S.practice && COACH[m.step] !== $('coachText').textContent) $('coachText').textContent = COACH[m.step];
+  const lesson = S.practice && (S.touch ? COACH_TOUCH : COACH)[m.step];
+  if (lesson && lesson !== $('coachText').textContent) $('coachText').textContent = lesson;
   renderGoal();
   const b = $('bell');
   b.hidden = !m.bell && !m.warn && !m.ready;
@@ -330,13 +341,14 @@ const typing = () => ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeEle
 function sendInput(release) {
   if (S.role !== 'wolf') return;
   const { sleep, ...move } = wants(); // sleep is a single press, sent on its own
-  const m = release ? { t: 'in' } : { t: 'in', ...move };
+  const m = release ? { t: 'in' } : { t: 'in', ...move, ...(S.stick !== null && { a: S.stick }) };
   renderKeys();
   const sig = JSON.stringify(m);
   if (sig !== S.sentIn) { S.sentIn = sig; send(m); }
 }
 addEventListener('keydown', e => {
   if (typing()) return;
+  setTouch(false);
   if (e.code === 'KeyM' && !e.repeat) { Sound.setMuted(!Sound.muted); renderSound(); return; }
   if (S.screen === 'card' && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); show('game'); return; }
   if (!S.playing) return;
@@ -345,7 +357,7 @@ addEventListener('keydown', e => {
   S.keys[e.code] = true; sendInput();
 });
 addEventListener('keyup', e => { S.keys[e.code] = false; if (S.playing) sendInput(); });
-addEventListener('blur', () => { S.keys = {}; S.held = {}; if (S.playing) sendInput(); });
+addEventListener('blur', () => { S.keys = {}; S.held = {}; dropStick(); if (S.playing) sendInput(); });
 
 // The on-screen buttons do the same as the keys, with a mouse or a finger.
 for (const b of document.querySelectorAll('#keys button')) {
@@ -369,16 +381,79 @@ function toWorld(e) {
   return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
 }
 cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return; // fingers aim by dragging, see below
   const p = toWorld(e); S.mouse.x = p.x; S.mouse.y = p.y; S.mouse.in = true;
-  if (S.role === 'farmer' && S.playing && performance.now() - S.lastCur > 66) {
-    S.lastCur = performance.now(); send({ t: 'cur', x: Math.round(p.x), y: Math.round(p.y) });
-  }
+  sendAim();
 });
-cv.addEventListener('pointerleave', () => { S.mouse.in = false; });
+function sendAim() {
+  if (S.role === 'farmer' && S.playing && performance.now() - S.lastCur > 66) {
+    S.lastCur = performance.now(); send({ t: 'cur', x: Math.round(S.mouse.x), y: Math.round(S.mouse.y) });
+  }
+}
+cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') S.mouse.in = false; });
 cv.addEventListener('pointerdown', e => {
   if (S.screen === 'card') { show('game'); return; }
-  if (S.role !== 'farmer' || !S.playing || S.screen !== 'game') return;
+  if (e.pointerType === 'touch' || S.role !== 'farmer' || !S.playing || S.screen !== 'game') return;
   const p = toWorld(e); send({ t: 'shoot', x: p.x, y: p.y });
+});
+
+// ---------- touch ----------
+// Switches by itself: a finger turns the phone controls on, a key or mouse click turns them off.
+function setTouch(on) {
+  if (S.touch === on) return;
+  S.touch = on;
+  document.body.classList.toggle('touch', on);
+  if (!on) dropStick();
+}
+setTouch(matchMedia('(hover: none) and (pointer: coarse)').matches);
+addEventListener('pointerdown', e => { if (e.pointerType) setTouch(e.pointerType === 'touch'); }, true);
+
+// Joystick: the base jumps to wherever the thumb lands, then only the direction counts.
+const stick = { id: null, x: 0, y: 0 };
+function dropStick() {
+  stick.id = null; S.stick = null;
+  $('base').style.transform = $('knob').style.transform = '';
+}
+$('stick').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (!S.playing || stick.id !== null) return;
+  if (S.screen === 'card') show('game');
+  $('stick').setPointerCapture(e.pointerId);
+  const r = $('stick').getBoundingClientRect(), half = $('base').offsetWidth / 2;
+  stick.id = e.pointerId; stick.x = e.clientX; stick.y = e.clientY;
+  const cx = r.left + r.width / 2, cy = r.bottom - half - 14; // where the base rests
+  $('base').style.transform = `translate(${e.clientX - cx}px,${Math.min(0, e.clientY - cy)}px)`;
+});
+$('stick').addEventListener('pointermove', e => {
+  if (e.pointerId !== stick.id) return;
+  const dx = e.clientX - stick.x, dy = e.clientY - stick.y, d = Math.hypot(dx, dy), k = Math.min(1, 34 / (d || 1));
+  $('knob').style.transform = `translate(${dx * k}px,${dy * k}px)`;
+  S.stick = d < 10 ? null : Math.round(Math.atan2(dy, dx) * 10) / 10; // rounded, so tiny wobbles send nothing
+  sendInput();
+});
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('stick').addEventListener(t, e => {
+  if (e.pointerId === stick.id) { dropStick(); if (S.playing) sendInput(); }
+});
+
+// Farmer: drag anywhere to push the crosshair around, like a laptop touchpad,
+// so the finger never covers the target. The Shoot button fires.
+const drag = { id: null, x: 0, y: 0 };
+addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch' || drag.id !== null || S.role !== 'farmer' || S.screen !== 'game' || e.target.closest('button,input,.panel')) return;
+  drag.id = e.pointerId; drag.x = e.clientX; drag.y = e.clientY; S.mouse.in = true;
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== drag.id) return;
+  const k = W / cv.getBoundingClientRect().width * 1.3;
+  S.mouse.x = Math.max(0, Math.min(W, S.mouse.x + (e.clientX - drag.x) * k));
+  S.mouse.y = Math.max(0, Math.min(H, S.mouse.y + (e.clientY - drag.y) * k));
+  drag.x = e.clientX; drag.y = e.clientY;
+  sendAim();
+});
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (e.pointerId === drag.id) drag.id = null; });
+$('shoot').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (S.playing && S.role === 'farmer') send({ t: 'shoot', x: S.mouse.x, y: S.mouse.y });
 });
 
 // ---------- buttons ----------
@@ -533,7 +608,7 @@ function drawEatHint() {
     ctx.strokeStyle = '#b3261e'; ctx.lineWidth = 5; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(e.x, e.y, 25, -Math.PI / 2, -Math.PI / 2 + h.eat * Math.PI * 2); ctx.stroke(); ctx.lineCap = 'butt';
   }
-  const text = h.eat > 0 ? 'Keep holding...' : 'Hold F to eat';
+  const text = h.eat > 0 ? 'Keep holding...' : S.touch ? 'Hold Eat' : 'Hold F to eat';
   ctx.font = '800 14px Nunito, sans-serif'; ctx.textAlign = 'center';
   const w = ctx.measureText(text).width + 18, x = Math.max(w / 2 + 34, Math.min(W - w / 2 - 34, e.x)), y = e.y > 90 ? e.y - 44 : e.y + 44;
   ctx.fillStyle = '#2b1d14'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 12, w, 24, 8); ctx.fill();

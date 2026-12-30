@@ -30,7 +30,8 @@ Feedback: the user did not understand what "eat chickens" means, and asked for a
 - [x] Volume slider and mute (button at the bottom left, or the M key). The browser remembers the setting.
 - Decision: every sound is generated in `public/audio.js`, so no sound files were downloaded and there is nothing to license. Recorded CC0 sounds could replace the animal voices later if they sound too electronic. See `docs/CREDITS.md`.
 
-## Stage 4: Phones (last, because the buttons depend on the final actions)
-- [ ] Same link, played sideways, no install.
-- [ ] Wolf: thumb joystick plus Sleep, Run and Eat buttons.
-- [ ] Farmer: drag to aim, separate Shoot button so a finger does not cover the target.
+## Stage 4: Phones (built 2026-12-31, tested with an emulated phone and emulated touch, not on a real phone)
+- [x] Same link, played sideways, no install. Held upright during a round, it asks you to turn the phone.
+- [x] Wolf: thumb joystick (any direction) plus Eat, Sleep and Run buttons, in the empty strips beside the field.
+- [x] Farmer: drag anywhere to push the crosshair, separate Shoot button. Tapping the field never fires.
+- [ ] Try it on a real iPhone and a real Android phone.

@@ -15,7 +15,8 @@
 - `game.js`: authoritative simulation (server only). `CFG` at the top holds all tuning numbers. `Game` class: `step(dt)`, `input(pid,msg)`, `snapshot(pid)`, `takeEvents()`.
 - Movement: `steer()` in `game.js` is the only function that moves an animal, for players and bots alike (speed limits, gradual starts/stops, smooth turning, a slow natural weave, easing off near the fence). `stepWolf` and `stepBot` only choose a heading and a speed. Never move a sheep any other way, or the wolf becomes visible again.
 - Bells: quiet -> `warn` (2 s, in every snapshot, bots ignore it) -> `bell`. Bots start and stop a bell action at slightly different times (`CFG.react`, `CFG.resume`).
-- Wolf key buttons: `#keys` in `index.html`; `renderKeys()` sets `data-state` (`ready`/`lit`/`off`) from `CUES` in `client.js`. Buttons and keyboard meet in `wants()`, so touch controls can reuse them.
+- Wolf key buttons: `#keys` in `index.html`; `renderKeys()` sets `data-state` (`ready`/`lit`/`off`) from `CUES` in `client.js`. Buttons and keyboard meet in `wants()`.
+- Touch: `body.touch` switches on with a finger and off with a key or mouse click (`setTouch()`). The joystick sends `a` (an angle) in the `in` message; the farmer drags the crosshair relatively and fires with `#shoot`.
 - `new Game(players, { ready, practice })`: `ready` = seconds to read the role card; `practice` = one wolf alone, steps in `stepPractice()`. A practice game belongs to the connection (`ws.practice`), not to a room.
 - `snap.me` (`near`, `eat`) is private to that wolf. Never send it to anyone else.
 - `server.js`: static file server for `public/` + WebSocket rooms (4-letter codes, max 10 players). One `setInterval` loop per active room at `CFG.tickRate` (20 Hz).
@@ -40,8 +41,9 @@
 - Stage 1 of `PLAN.md` (shared movement, natural wandering, bell warnings, key buttons, one more shell): implemented and verified with tests and a two-tab round, 2026-12-30. Committed locally; not live until pushed.
 - Stage 2 (goal pill, role cards, `ready` time, eat hint, solo practice): implemented and tested 2026-12-31. No pig role: the user meant the wolves.
 - Stage 3 (ambience, music, volume, mute): implemented 2026-12-31. Signal levels tested; nobody has judged it by ear yet.
+- Stage 4 (phone layout, joystick, drag to aim): implemented 2026-12-31, tested with emulated touch only.
 - Implemented but not yet verified by a real multi-person playtest: game balance (timings, speeds, shells, chicken goal). Multi-wolf rounds and mid-round joining pass automated tests (2026-12-30).
-- Planned: Stages 2-4 of `PLAN.md` (clear goals, sound, phones), playtest-driven tuning, emotes, better art, then possible Godot 3D version (Stages 3-7 of the plan).
+- Planned: playtest-driven tuning, emotes, better art, then possible Godot 3D version (Stages 3-7 of the plan).
 
 ## 6. Development Principles
 - Understand existing code before changing it.
@@ -70,7 +72,7 @@
 - Some networks block QUIC/UDP, so cloudflared uses `--protocol http2` (verified 2026-12-16).
 - No reconnect: a dropped connection returns the player to the home screen.
 - Walking now matches the bots in measurements, but a player can still give themselves away by habits (never pausing, heading straight for chickens). That is the intended game; tune after playtests.
-- Phones: the key buttons react to touch, but the layout is not made for phones yet (Stage 4).
+- Phones: tested only with an emulated phone in Edge (844x390 and 667x375), never on a real one. Locking the phone or switching apps can drop the connection, and there is no reconnect.
 
 ## 10. Token Efficiency
 - Inspect only relevant files.

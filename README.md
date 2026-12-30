@@ -28,6 +28,8 @@ Open http://localhost:3000, create a room and share the 4-letter code. Friends o
 | Wolf | WASD or arrows to move, Shift to run, Space to sleep and wake up, hold F by a chicken to eat it | Eating enough chickens, or lasting until time or shells run out |
 | Farmer | Move the mouse to aim, click to shoot | Finding every wolf |
 
+It also works on a phone held sideways: a joystick and buttons for the wolf, drag to aim and a Shoot button for the farmer.
+
 New to it? Press **Practise alone** on the first screen for a one-minute lesson.
 
 The farmer changes every round, and the host picks 1 to 3 wolves.
