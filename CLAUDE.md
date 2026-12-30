@@ -4,7 +4,7 @@
 - Project name: Wolf in the Barn
 - Purpose: Online social-stealth party game. Wolves hide as sheep among farm-animal bots and must copy the animals when the bell rings; the farmer tries to shoot them. Built for streamer/clip appeal (spectators can see the wolves, the farmer can't).
 - Target users: Friend groups playing online; streamers and their viewers.
-- Current development stage: Playable online 2D browser version (v0.1). Not yet hosted on the internet.
+- Current development stage: Playable online 2D browser version (v0.1). Live at https://wolf-in-the-barn.onrender.com since 2026-12-30.
 
 ## 2. Technology Stack
 - Server: Node.js (v26 verified), `ws` 8.x for WebSockets, built-in `http` for static files.
@@ -54,7 +54,7 @@
 
 ## 9. Known Limitations
 - Online only via a temporary Cloudflare quick tunnel (cloudflared installed 2026-12-16 via winget): PC must stay on, link changes each run. On 2026-12-30 two quick tunnels registered but their names never appeared in public DNS, so check the name resolves publicly before sharing a link.
-- Permanent hosting: code is in the public GitHub repo `edewemund/wolf-in-the-barn` with `render.yaml` for Render's free plan. Render is not connected yet and the config is untested there. GitHub Pages cannot run this game (it needs a live Node server).
+- Permanent hosting: code is in the public GitHub repo `edewemund/wolf-in-the-barn` with `render.yaml` for Render's free plan. Live at https://wolf-in-the-barn.onrender.com (free plan, Singapore), verified with a two-player round 2026-12-30. Pushing to `main` should redeploy the live game, so run `npm test` first. The free server sleeps when idle, and a restart drops all rooms. GitHub Pages cannot run this game (it needs a live Node server).
 - Some networks block QUIC/UDP, so cloudflared uses `--protocol http2` (verified 2026-12-16).
 - No reconnect: a dropped connection returns the player to the home screen.
 - Keyboard movement is smoother than bot movement; may be too easy to spot. Tune after playtests.

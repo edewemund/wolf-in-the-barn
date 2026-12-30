@@ -47,4 +47,4 @@ Run the tests with `npm test`.
 
 ## Where it's at
 
-Version 0.1 is playable. It isn't hosted online yet, and the speeds and timings still need tuning with real groups of players.
+Version 0.1 is playable. It's online at https://wolf-in-the-barn.onrender.com (the first visit can take about a minute while the free server wakes up). The speeds and timings still need tuning with real groups of players.
