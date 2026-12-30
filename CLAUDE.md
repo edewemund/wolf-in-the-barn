@@ -53,7 +53,8 @@
 - No eat-progress bar: the shaking chicken is the intended tell for the farmer.
 
 ## 9. Known Limitations
-- Online only via a temporary Cloudflare quick tunnel (cloudflared installed 2026-12-16 via winget): PC must stay on, link changes each run. Permanent hosting (e.g. Render) not set up.
+- Online only via a temporary Cloudflare quick tunnel (cloudflared installed 2026-12-16 via winget): PC must stay on, link changes each run. On 2026-12-30 two quick tunnels registered but their names never appeared in public DNS, so check the name resolves publicly before sharing a link.
+- Permanent hosting: code is in the private GitHub repo `edewemund/wolf-in-the-barn` with `render.yaml` for Render's free plan. Render is not connected yet and the config is untested there. GitHub Pages cannot run this game (it needs a live Node server).
 - The user's network blocks QUIC/UDP: cloudflared must use `--protocol http2` (verified 2026-12-16).
 - No reconnect: a dropped connection returns the player to the home screen.
 - Keyboard movement is smoother than bot movement; may be too easy to spot. Tune after playtests.
