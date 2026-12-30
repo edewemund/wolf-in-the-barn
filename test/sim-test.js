@@ -200,7 +200,7 @@ test('the farmer gets the same data whichever sheep is the wolf', () => {
       assert.strictEqual(JSON.stringify(g.snapshot(1)), before);
       other.owner = null; w.owner = 2; g.players[1].animal = w.id;
       const s = g.snapshot(1);
-      assert.deepStrictEqual(Object.keys(s).sort(), ['a', 'bell', 'cur', 'eaten', 'left', 'need', 'ready', 'shells', 't', 'warn']);
+      assert.deepStrictEqual(Object.keys(s).sort(), ['a', 'bell', 'cur', 'eaten', 'left', 'need', 'ready', 'shells', 't', 'warn', 'wolves']);
       assert.ok(s.a.every(r => r.length === 6), 'no extra fields per animal');
     };
     g.input(2, { t: 'in', r: true, run: true }); run(g, 0.5); check();

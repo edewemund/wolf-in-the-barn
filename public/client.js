@@ -87,19 +87,29 @@ cv.addEventListener('pointerdown', () => { $('soundBox').hidden = true; });
 renderSound();
 
 // ---------- networking ----------
+let connecting = null; // a second click while connecting waits for the same connection
 function connect() {
-  return new Promise((ok, fail) => {
-    if (S.ws && S.ws.readyState === 1) return ok();
+  if (S.ws && S.ws.readyState === 1) return Promise.resolve();
+  if (connecting) return connecting;
+  connecting = new Promise((ok, fail) => {
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
     S.ws = ws;
     ws.onopen = () => ok();
     ws.onerror = () => fail();
     ws.onclose = () => {
-      if (S.screen !== 'home') { show('home'); $('homeErr').textContent = 'Lost connection to the server.'; }
-      S.ws = null; S.playing = false;
+      if (S.ws !== ws) return;
+      const wasIn = S.screen !== 'home';
+      clearTimeout(S.overTimer); clearTimeout(S.cardTimer);
+      S.ws = null; S.playing = false; S.practice = false; S.role = null; S.code = null; S.lobby = null; S.over = null;
+      cv.classList.remove('aim');
+      Sound.setScene({ playing: false, left: 999, animals: demo });
+      show('home');
+      if (wasIn && !S.quit) $('homeErr').textContent = 'Lost connection to the server. Join again with the room code.';
+      S.quit = false;
     };
     ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
-  });
+  }).finally(() => { connecting = null; });
+  return connecting;
 }
 const send = m => { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); };
 
@@ -155,7 +165,8 @@ function renderLobby() {
 // ---------- round flow ----------
 function startRound(m) {
   S.role = m.role; S.practice = !!m.practice; S.start = m; S.you = m.you; S.pack = m.pack || []; S.over = null; S.playing = true;
-  S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0; S.warnLeft = 0; S.held = {}; S.stick = null;
+  S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0; S.warnLeft = 0; S.held = {}; S.stick = null; S.sentIn = '';
+  clearTimeout(S.overTimer);
   S.mouse = { x: W / 2, y: H / 2, in: S.touch };
   renderKeys();
   const tag = $('roleTag');
@@ -190,12 +201,13 @@ function startRound(m) {
 // The pill at the top left always says what you are trying to do.
 function renderGoal() {
   const m = S.start; if (!m) return;
+  const wolves = S.snap ? S.snap.wolves : m.wolves, need = S.snap ? S.snap.need : m.need; // these drop if a wolf quits
   const caught = [...S.ents.values()].filter(e => (e.f & F.wolf) && (e.f & F.dead)).length;
   const me = S.ents.get(S.you), eaten = S.snap ? S.snap.eaten : 0;
   let text = 'Watching';
   if (S.practice) text = 'Practice';
-  else if (m.role === 'farmer') text = `Catch the ${m.wolves > 1 ? 'wolves' : 'wolf'}: ${caught}/${m.wolves}`;
-  else if (m.role === 'wolf') text = me && (me.f & F.dead) ? 'Caught! Now you\'re watching' : `Eat ${m.need} chickens: ${eaten}/${m.need}`;
+  else if (m.role === 'farmer') text = `Catch the ${wolves > 1 ? 'wolves' : 'wolf'}: ${caught}/${wolves}`;
+  else if (m.role === 'wolf') text = me && (me.f & F.dead) ? 'Caught! Now you\'re watching' : `Eat ${need} chickens: ${eaten}/${need}`;
   if ($('roleTag').textContent !== text) $('roleTag').textContent = text;
 }
 
@@ -240,7 +252,8 @@ function endRound(m) {
   $('overWolves').textContent = 'Wolves: ' + (m.wolves.map(w => w.name).join(', ') || 'nobody');
   $('overStats').textContent = `Chickens eaten ${m.eaten}/${m.need}  ·  shells left ${m.shellsLeft}  ·  round lasted ${fmt(m.time)}`;
   renderLobby();
-  setTimeout(() => show('over'), 900);
+  clearTimeout(S.cardTimer);
+  S.overTimer = setTimeout(() => show('over'), 900);
 }
 
 const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -460,8 +473,10 @@ $('shoot').addEventListener('pointerdown', e => {
 const nameVal = () => { const n = $('name').value.trim(); try { localStorage.setItem('witb-name', n); } catch {} return n || 'Player'; };
 try { $('name').value = localStorage.getItem('witb-name') || ''; } catch {}
 async function go(msg) {
+  // the free server naps when nobody plays, so the first connection can be slow
+  const slow = setTimeout(() => { $('homeErr').textContent = 'Waking up the server. This can take a minute...'; }, 2500);
   $('homeErr').textContent = '';
-  try { await connect(); send(msg); } catch { $('homeErr').textContent = 'Could not reach the server. Is it running?'; }
+  try { await connect(); clearTimeout(slow); $('homeErr').textContent = ''; send(msg); } catch { clearTimeout(slow); $('homeErr').textContent = 'Could not reach the server. Is it running?'; }
 }
 $('create').onclick = () => go({ t: 'create', name: nameVal() });
 $('join').onclick = () => {
@@ -474,6 +489,7 @@ $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('create').
 $('start').onclick = () => { $('lobbyErr').textContent = ''; send({ t: 'start' }); };
 $('again').onclick = () => { send({ t: 'start' }); };
 $('wolves').onchange = () => send({ t: 'settings', wolves: +$('wolves').value });
+$('leaveRoom').onclick = () => { S.quit = true; if (S.ws) S.ws.close(); };
 $('toLobby').onclick = () => show('lobby');
 $('cardGo').onclick = () => show('game');
 $('practiceHome').onclick = $('practiceLobby').onclick = () => go({ t: 'practice' });

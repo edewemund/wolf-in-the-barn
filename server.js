@@ -11,6 +11,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const MAX_PLAYERS = 10;
+const MAX_MSGS = 100;      // messages per second from one player; the game itself sends far fewer
+const PING_MS = Number(process.env.PING_MS) || 10000; // how often we check that players are still there
 
 // --- static files ------------------------------------------------------------
 const server = http.createServer((req, res) => {
@@ -38,8 +40,13 @@ function newCode() {
   while (rooms.has(c));
   return c;
 }
-const cleanName = n => String(n || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 16) || 'Player';
-const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
+const text = v => (typeof v === 'string' ? v : ''); // never trust the type of anything a client sends
+const cleanName = n => text(n).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 16) || 'Player';
+const send = (ws, msg) => {
+  if (ws.readyState !== 1) return;
+  if (msg.t === 's' && ws.bufferedAmount > 100000) return; // slow connection: skip a frame, don't pile them up
+  ws.send(JSON.stringify(msg));
+};
 
 function lobbyState(room) {
   return {
@@ -48,6 +55,19 @@ function lobbyState(room) {
   };
 }
 const broadcast = (room, msg) => room.players.forEach(p => send(p.ws, msg));
+
+// Runs fn(dt) 20 times per real second. A plain 50 ms timer is not enough: Windows
+// rounds timers up to about 62 ms, which made the whole game run 20% too slow.
+function everyTick(fn) {
+  const dt = 1 / CFG.tickRate;
+  let last = performance.now(), owed = 0;
+  return setInterval(() => {
+    const now = performance.now();
+    owed = Math.min(owed + (now - last) / 1000, 0.25); // after a long hiccup, don't race to catch up
+    last = now;
+    if (owed >= dt) { owed -= dt; fn(dt); }
+  }, 10);
+}
 
 function startRound(room) {
   const n = room.players.length;
@@ -69,9 +89,8 @@ function startRound(room) {
   }
   broadcast(room, lobbyState(room));
 
-  const dt = 1 / CFG.tickRate;
   clearInterval(room.loop);
-  room.loop = setInterval(() => tick(room, dt), 1000 / CFG.tickRate);
+  room.loop = everyTick(dt => tick(room, dt));
 }
 
 function tick(room, dt) {
@@ -96,15 +115,14 @@ function tick(room, dt) {
 // connection, not to a room, so it works before or after joining one.
 function startPractice(ws) {
   const game = new Game([{ id: ws.pid, name: 'You', role: 'wolf' }], { practice: true });
-  const dt = 1 / CFG.tickRate;
-  const loop = setInterval(() => {
+  const loop = everyTick(dt => {
     game.step(dt);
     const events = game.takeEvents();
     send(ws, game.snapshot(ws.pid));
     if (events.length) send(ws, { t: 'ev', list: events });
     if (game.practice.doneFor > 5) stopPractice(ws, true);
     else if (game.time > 300) stopPractice(ws); // forgotten in a background tab
-  }, 1000 / CFG.tickRate);
+  });
   ws.practice = { game, loop };
   send(ws, { t: 'start', practice: true, role: 'wolf', you: game.players[0].animal, pack: [], farmer: '', shells: 0, need: 1, wolves: 1, roundSec: CFG.roundSec });
 }
@@ -131,7 +149,13 @@ function leave(ws) {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 wss.on('connection', ws => {
   ws.pid = nextId++;
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
+  let second = 0, count = 0;
   ws.on('message', raw => {
+    const now = Math.floor(Date.now() / 1000);
+    if (now !== second) { second = now; count = 0; }
+    if (++count > MAX_MSGS) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string') return;
@@ -153,7 +177,7 @@ wss.on('connection', ws => {
       send(ws, { t: 'joined', code: r.code, you: ws.pid });
       broadcast(r, lobbyState(r));
     } else if (m.t === 'join' && !room) {
-      const r = rooms.get(String(m.code || '').toUpperCase().trim());
+      const r = rooms.get(text(m.code).toUpperCase().trim());
       if (!r) return send(ws, { t: 'err', msg: 'No room with that code.' });
       if (r.players.length >= MAX_PLAYERS) return send(ws, { t: 'err', msg: 'That room is full.' });
       ws.room = r.code;
@@ -168,7 +192,7 @@ wss.on('connection', ws => {
     } else if (!room) {
       return;
     } else if (m.t === 'settings' && ws.pid === room.host && !room.game) {
-      room.wolves = Math.max(1, Math.min(3, Number(m.wolves) || 1));
+      room.wolves = Math.max(1, Math.min(3, Number.isInteger(m.wolves) ? m.wolves : 1));
       broadcast(room, lobbyState(room));
     } else if (m.t === 'start' && ws.pid === room.host && !room.game) {
       if (room.players.length < 2) return send(ws, { t: 'err', msg: 'You need at least 2 players.' });
@@ -180,6 +204,15 @@ wss.on('connection', ws => {
   ws.on('error', () => {}); // bad or oversized data: ws closes the connection, 'close' cleans up
   ws.on('close', () => leave(ws));
 });
+
+// Phones that lose their signal never say goodbye. No answer to a ping = gone.
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.alive) { ws.terminate(); continue; }
+    ws.alive = false;
+    ws.ping();
+  }
+}, PING_MS);
 
 server.listen(PORT, () => {
   console.log(`Wolf in the Barn running at http://localhost:${PORT}`);

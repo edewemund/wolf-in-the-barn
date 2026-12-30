@@ -119,6 +119,9 @@ class Game {
 
   wolfAnimals() { return this.animals.filter(a => a.owner !== null); }
 
+  // How many wolves take part, caught ones included.
+  wolfTotal() { return this.players.filter(p => p.animal !== undefined).length; }
+
   // --- inputs from players -------------------------------------------------
   input(pid, msg) {
     if (this.over) return;
@@ -134,8 +137,10 @@ class Game {
         a.wantLie = !a.wantLie;
       }
     } else if (p.role === 'farmer') {
-      if (msg.t === 'cur') this.farmerCursor = { x: +msg.x || 0, y: +msg.y || 0 };
-      else if (msg.t === 'shoot') this.shoot(p, +msg.x, +msg.y);
+      if (msg.t === 'cur') {
+        if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) this.farmerCursor = { x: clamp(msg.x, 0, CFG.W), y: clamp(msg.y, 0, CFG.H) };
+      }
+      else if (msg.t === 'shoot') this.shoot(p, msg.x, msg.y);
     }
   }
 
@@ -175,7 +180,11 @@ class Game {
     const a = this.animals.find(a => a.owner === pid);
     if (a) { a.owner = null; a.wantLie = false; a.state = 'idle'; a.t = 1; }
     p.role = 'spectator';
-    if (p.role !== 'farmer' && this.wolfAnimals().filter(a => a.alive).length === 0 && !this.over)
+    if (a && a.alive) {
+      delete p.animal; // it really is just a sheep now
+      this.need = Math.max(this.eaten + 1, 1 + this.wolfTotal() * 2); // fewer wolves, smaller goal
+    }
+    if (this.wolfAnimals().filter(a => a.alive).length === 0 && !this.over)
       this.end('farmer', 'All the wolves left.');
   }
 
@@ -470,7 +479,7 @@ class Game {
       a.push([x.id, KIND_CODE[x.kind], Math.round(x.x * 10) / 10, Math.round(x.y * 10) / 10, Math.round(x.dir * 100) / 100, f]);
     }
     const snap = {
-      t: 's', ready: Math.ceil(this.ready), left: Math.ceil(this.left), shells: this.shells, eaten: this.eaten, need: this.need,
+      t: 's', ready: Math.ceil(this.ready), left: Math.ceil(this.left), shells: this.shells, eaten: this.eaten, need: this.need, wolves: this.wolfTotal(),
       bell: this.bell ? { type: this.bell.type, label: BELLS[this.bell.type].label, left: Math.ceil(this.bell.left) } : null,
       warn: this.warn ? { type: this.warn.type, label: BELLS[this.warn.type].label, left: Math.ceil(this.warn.left) } : null,
       cur: role === 'farmer' ? null : this.farmerCursor,

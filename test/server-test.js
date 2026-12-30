@@ -56,7 +56,7 @@ const close = r => r.all.forEach(p => p.ws.close());
 const wolfCount = p => p.last('s').a.filter(a => a[5] & F.wolf).length;
 
 (async () => {
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT }, stdio: 'ignore' });
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, PING_MS: 600 }, stdio: 'ignore' });
   try {
     let up = false;
     for (let i = 0; i < 50 && !up; i++) { await sleep(100); up = await get('/').then(c => c === 200, () => false); }
@@ -107,6 +107,101 @@ const wolfCount = p => p.last('s').a.filter(a => a[5] & F.wolf).length;
       assert.ok(!b.last('start').practice, 'the real round should replace the practice');
       assert.ok(!('step' in b.last('s')));
       solo.ws.close(); b.ws.close();
+    });
+
+    await test('strange messages cannot crash the server', async () => {
+      const evil = '{"toString":1,"valueOf":1}'; // JavaScript throws when it turns this into text or a number
+      const bad = ['null', '[]', '5', '"x"', '{', '{"t":1}', '{"t":"__proto__"}',
+        `{"t":"create","name":${evil}}`, `{"t":"join","code":${evil},"name":${evil}}`, '{"t":"practiceQuit"}', '{"t":"start"}'];
+      for (const b of bad) { const p = await player(); p.ws.send(b); await sleep(15); p.ws.close(); }
+      const r = await round(2, 1);
+      for (const p of r.all) for (const b of [`{"t":"settings","wolves":${evil}}`, `{"t":"cur","x":${evil},"y":${evil}}`, '{"t":"cur","x":1e999,"y":-1e999}',
+        `{"t":"shoot","x":${evil},"y":2}`, '{"t":"shoot"}', '{"t":"shoot","x":1e999,"y":1}', `{"t":"in","a":${evil},"u":${evil}}`, '{"t":"in","a":1e999}', '{"t":"lie","x":[[]]}', '{"t":"start"}', '{"t":"practice"}']) p.ws.send(b);
+      await sleep(300);
+      assert.strictEqual(await get('/'), 200);
+      const n = r.farmer.log.length; await sleep(200);
+      assert.ok(r.farmer.log.length > n, 'the round should still be running');
+      assert.ok(r.farmer.last('s').a.every(a => a.every(Number.isFinite)));
+      close(r);
+    });
+
+    await test('a wolf quitting updates the goal, the last wolf quitting ends the round', async () => {
+      const r = await round(4, 2);
+      assert.strictEqual(r.farmer.last('s').wolves, 2);
+      assert.strictEqual(r.farmer.last('s').need, 5);
+      r.wolves[0].ws.close(); await sleep(200);
+      assert.strictEqual(r.farmer.last('s').wolves, 1);
+      assert.strictEqual(r.farmer.last('s').need, 3);
+      assert.ok(!r.farmer.last('over'));
+      r.wolves[1].ws.close();
+      assert.strictEqual((await r.farmer.wait('over')).winner, 'farmer');
+      close(r);
+    });
+
+    await test('people leaving in the lobby, mid-round and after it never break the room', async () => {
+      const r = await round(5, 1);
+      const spec = r.all.find(p => p.role === 'spectator');
+      spec.ws.close(); await sleep(120);
+      const left = r.all.filter(p => p !== spec);
+      assert.strictEqual(left[0].last('lobby').players.length, 4);
+      r.farmer.ws.close();
+      const rest = left.filter(p => p !== r.farmer);
+      await rest[0].wait('over'); await sleep(100);
+      // the host was the farmer, so somebody else must be able to start the next round
+      const lob = rest[0].last('lobby');
+      assert.strictEqual(lob.playing, false);
+      const hostId = lob.players.find(p => p.host).id;
+      const host = rest.find(p => p.last('joined').you === hostId);
+      assert.ok(host, 'a new host is chosen');
+      for (const p of rest) p.log.length = 0;
+      host.send({ t: 'start' });
+      for (const p of rest) await p.wait('start');
+      rest.slice(1).forEach(p => p.ws.close());
+      await rest[0].wait('over');
+      rest[0].ws.close(); await sleep(100);
+      const late = await player(); late.send({ t: 'join', code: r.code });
+      assert.ok(/No room/.test((await late.wait('err')).msg), 'an empty room should be gone');
+      late.ws.close();
+    });
+
+    await test('several rooms run at once without mixing', async () => {
+      const rs = await Promise.all([round(2, 1), round(4, 3), round(3, 1), round(10, 2)]);
+      assert.strictEqual(new Set(rs.map(r => r.code)).size, 4);
+      rs[0].farmer.ws.close();
+      await rs[0].wolves[0].wait('over');
+      await sleep(150);
+      for (const r of rs.slice(1)) { assert.ok(!r.farmer.last('over')); assert.strictEqual(wolfCount(r.farmer), 0); assert.strictEqual(r.farmer.last('lobby').players.length, r.all.length); }
+      const full = await player(); full.send({ t: 'join', code: rs[3].code });
+      assert.ok(/full/.test((await full.wait('err')).msg));
+      full.ws.close(); rs.forEach(close);
+    });
+
+    await test('a flood of messages is cut down and nobody else notices', async () => {
+      const r = await round(2, 1);
+      const w = r.wolves[0];
+      for (let i = 0; i < 5000; i++) w.ws.send('{"t":"lie"}');
+      const n = r.farmer.log.filter(m => m.t === 's').length; await sleep(1000);
+      const got = r.farmer.log.filter(m => m.t === 's').length - n;
+      assert.ok(got >= 14, `only ${got} updates in a second`);
+      close(r);
+    });
+
+    await test('a player who silently vanished is removed', async () => {
+      const r = await round(3, 1);
+      const gone = r.all.find(p => p.role === 'spectator');
+      gone.ws._socket.pause(); // like a phone that lost its signal: no goodbye, no answers
+      await sleep(1900);
+      assert.strictEqual(r.farmer.last('lobby').players.length, 2);
+      gone.ws.terminate(); close(r);
+    });
+
+    await test('the game runs at the right speed', async () => {
+      const r = await round(2, 1);
+      const count = () => r.farmer.log.filter(m => m.t === 's').length;
+      const a = count(), t = Date.now(); await sleep(2000);
+      const rate = (count() - a) / (Date.now() - t) * 1000;
+      assert.ok(rate > 18.5 && rate < 21.5, `${rate.toFixed(1)} updates per second instead of 20`);
+      close(r);
     });
 
     await test('files outside public/ are not served', async () => {
