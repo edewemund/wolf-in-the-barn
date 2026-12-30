@@ -1,0 +1,10 @@
+# Tells Render (render.com) how to run the game from this repository.
+services:
+  - type: web
+    name: wolf-in-the-barn
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /

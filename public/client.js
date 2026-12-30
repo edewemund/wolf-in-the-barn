@@ -1,0 +1,482 @@
+// Wolf in the Barn - browser client.
+// Sends inputs to the server and draws the snapshots it receives.
+{
+const W = 960, H = 600, FENCE = 30;
+const TROUGH = { x: 110, y: 30, w: 180, h: 30 };
+const HEN = { x: 820, y: 470, w: 110, h: 100 };
+const KINDS = ['sheep', 'pig', 'chicken'];
+const F = { moving: 1, lying: 2, dead: 4, wolf: 8, struggle: 16, running: 32 };
+
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+
+// ---------- state ----------
+const S = {
+  ws: null, me: null, code: null, lobby: null, screen: 'home',
+  role: null, you: null, pack: [], playing: false, over: null,
+  ents: new Map(), snap: null, cur: null,
+  mouse: { x: W / 2, y: H / 2, in: false }, lastCur: 0,
+  keys: {}, sentIn: '', parts: [], pops: [], shake: 0, flash: 0,
+};
+
+// ---------- canvas sizing (sharp on high-DPI screens) ----------
+function fit() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+fit();
+window.addEventListener('resize', fit);
+
+// ---------- background, drawn once ----------
+const bg = document.createElement('canvas');
+bg.width = W; bg.height = H;
+{
+  const g = bg.getContext('2d');
+  g.fillStyle = '#8cbf4f'; g.fillRect(0, 0, W, H);
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 90; i++) {
+    g.fillStyle = rnd() < .5 ? 'rgba(70,120,40,.18)' : 'rgba(200,230,120,.18)';
+    g.beginPath(); g.ellipse(rnd() * W, rnd() * H, 20 + rnd() * 60, 10 + rnd() * 30, rnd() * 3, 0, 7); g.fill();
+  }
+  // dirt patch in front of the trough
+  g.fillStyle = 'rgba(150,105,60,.45)';
+  g.beginPath(); g.ellipse(TROUGH.x + TROUGH.w / 2, TROUGH.y + TROUGH.h + 30, 130, 42, 0, 0, 7); g.fill();
+  // chicken yard straw
+  g.fillStyle = 'rgba(235,200,90,.35)';
+  g.beginPath(); g.ellipse(790, 420, 190, 95, -.2, 0, 7); g.fill();
+  for (let i = 0; i < 140; i++) {
+    g.strokeStyle = 'rgba(200,160,60,.5)'; g.lineWidth = 1.5;
+    const x = 640 + rnd() * 290, y = 340 + rnd() * 160, a = rnd() * 3;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7); g.stroke();
+  }
+  // trough
+  g.fillStyle = '#7a4a26'; g.fillRect(TROUGH.x, TROUGH.y, TROUGH.w, TROUGH.h);
+  g.fillStyle = '#5a9bd4'; g.fillRect(TROUGH.x + 6, TROUGH.y + 6, TROUGH.w - 12, TROUGH.h - 12);
+  g.fillStyle = '#c9a24a'; for (let i = 0; i < 12; i++) g.fillRect(TROUGH.x + 14 + i * 13, TROUGH.y + 9, 6, 4);
+  // hen house
+  g.fillStyle = '#b3261e'; g.fillRect(HEN.x, HEN.y + 22, HEN.w, HEN.h - 22);
+  g.fillStyle = '#6e1b14';
+  g.beginPath(); g.moveTo(HEN.x - 8, HEN.y + 26); g.lineTo(HEN.x + HEN.w / 2, HEN.y - 4); g.lineTo(HEN.x + HEN.w + 8, HEN.y + 26); g.fill();
+  g.fillStyle = '#2b1d14'; g.fillRect(HEN.x + HEN.w / 2 - 14, HEN.y + 58, 28, 42);
+  g.fillStyle = '#fff8ec'; g.font = '700 13px Nunito, sans-serif'; g.textAlign = 'center';
+  g.fillText('Hen house', HEN.x + HEN.w / 2, HEN.y + 46);
+  g.fillStyle = '#2b1d14'; g.fillText('Trough', TROUGH.x + TROUGH.w / 2, TROUGH.y + TROUGH.h + 14);
+  // fence
+  g.fillStyle = '#a0703f';
+  for (const [x, y, w, h] of [[0, 0, W, FENCE], [0, H - FENCE, W, FENCE], [0, 0, FENCE, H], [W - FENCE, 0, FENCE, H]]) g.fillRect(x, y, w, h);
+  g.strokeStyle = '#6b4523'; g.lineWidth = 3;
+  for (let x = 0; x < W; x += 24) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, FENCE); g.moveTo(x, H - FENCE); g.lineTo(x, H); g.stroke(); }
+  for (let y = 0; y < H; y += 24) { g.beginPath(); g.moveTo(0, y); g.lineTo(FENCE, y); g.moveTo(W - FENCE, y); g.lineTo(W, y); g.stroke(); }
+}
+
+// ---------- sound (synthesized, no files needed) ----------
+let ac = null;
+function audio() { try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); } catch { ac = null; } }
+function tone(freq, dur, type = 'sine', vol = .2, slide = 0) {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+function noise(dur, vol = .5) {
+  if (!ac) return;
+  const n = ac.sampleRate * dur, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
+  const s = ac.createBufferSource(), g = ac.createGain();
+  s.buffer = b; g.gain.value = vol; s.connect(g).connect(ac.destination); s.start();
+}
+const sfx = {
+  bell() { tone(880, 1.2, 'sine', .25); setTimeout(() => tone(1320, .9, 'sine', .12), 60); },
+  bang() { noise(.35, .7); tone(90, .3, 'square', .25, 40); },
+  squawk() { tone(700, .12, 'square', .1, 1200); setTimeout(() => tone(900, .15, 'square', .1, 500), 120); },
+  win() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, .25, 'triangle', .15), i * 110)); },
+  lose() { [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, .35, 'triangle', .15), i * 160)); },
+};
+
+// ---------- networking ----------
+function connect() {
+  return new Promise((ok, fail) => {
+    if (S.ws && S.ws.readyState === 1) return ok();
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+    S.ws = ws;
+    ws.onopen = () => ok();
+    ws.onerror = () => fail();
+    ws.onclose = () => {
+      if (S.screen !== 'home') { show('home'); $('homeErr').textContent = 'Lost connection to the server.'; }
+      S.ws = null; S.playing = false;
+    };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
+  });
+}
+const send = m => { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); };
+
+function onMsg(m) {
+  if (m.t === 'joined') { S.me = m.you; S.code = m.code; show('lobby'); }
+  else if (m.t === 'err') { $(S.screen === 'lobby' ? 'lobbyErr' : 'homeErr').textContent = m.msg; }
+  else if (m.t === 'lobby') { S.lobby = m; renderLobby(); }
+  else if (m.t === 'start') startRound(m);
+  else if (m.t === 's') applySnap(m);
+  else if (m.t === 'ev') m.list.forEach(onEvent);
+  else if (m.t === 'over') endRound(m);
+}
+
+// ---------- screens ----------
+function show(name) {
+  S.screen = name;
+  for (const id of ['home', 'lobby', 'card', 'over']) $(id).hidden = id !== name;
+  const inGame = name === 'game' || name === 'card' || name === 'over';
+  $('hud').hidden = !inGame;
+  $('hint').hidden = name !== 'game';
+}
+
+function renderLobby() {
+  const L = S.lobby; if (!L) return;
+  $('roomCode').textContent = L.code;
+  const ul = $('players'); ul.textContent = '';
+  for (const p of L.players) {
+    const li = document.createElement('li');
+    li.textContent = p.name;
+    const tag = document.createElement('span');
+    tag.textContent = [p.host ? 'host' : '', p.id === S.me ? 'you' : ''].filter(Boolean).join(', ');
+    li.append(tag); ul.append(li);
+  }
+  const host = L.players.some(p => p.host && p.id === S.me);
+  $('hostBox').hidden = !host;
+  $('waitHost').hidden = host;
+  $('wolves').value = String(L.wolves);
+  $('start').disabled = L.players.length < 2 || L.playing;
+  $('start').textContent = L.players.length < 2 ? 'Need 2+ players' : 'Start round';
+  $('again').hidden = !host;
+  $('overWait').hidden = host;
+}
+
+// ---------- round flow ----------
+function startRound(m) {
+  S.role = m.role; S.you = m.you; S.pack = m.pack || []; S.over = null; S.playing = true;
+  S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0;
+  const tag = $('roleTag');
+  tag.className = 'pill ' + m.role;
+  tag.textContent = m.role === 'farmer' ? 'You are the farmer' : m.role === 'wolf' ? 'You are a wolf' : 'Spectating';
+  const mates = S.pack.filter(p => p.id !== S.you).map(p => p.name);
+  const text = {
+    farmer: `There ${m.need > 3 ? 'are wolves' : 'is a wolf'} hiding as a sheep. Watch for anyone moving strangely and click to shoot. You have ${m.shells} shells. Shoot an innocent animal and you waste one.`,
+    wolf: `Your sheep has a yellow ring that only you can see. Blend in, copy the animals when the bell rings, and hold F next to a chicken to eat it. Eat ${m.need} chickens or survive until morning.${mates.length ? ' Your pack: ' + mates.join(', ') + '.' : ''}`,
+    spectator: `${m.farmer} is the farmer. You can see the wolves (red rings). The farmer can't. Enjoy the show.`,
+  }[m.role];
+  $('cardTitle').textContent = { farmer: 'You are the farmer', wolf: 'You are the wolf', spectator: 'You are watching' }[m.role];
+  $('cardText').textContent = text;
+  $('hint').textContent = {
+    farmer: 'Click to shoot  ·  watch for odd movement  ·  listen for chickens',
+    wolf: 'WASD / arrows move  ·  Shift run  ·  Space lie down  ·  hold F eat chicken',
+    spectator: 'Red rings show the wolves. The farmer can\'t see them.',
+  }[m.role];
+  cv.classList.toggle('aim', m.role === 'farmer');
+  show('card');
+  clearTimeout(S.cardTimer);
+  S.cardTimer = setTimeout(() => { if (S.screen === 'card') show('game'); }, 6000);
+}
+
+function endRound(m) {
+  S.playing = false; S.over = m;
+  cv.classList.remove('aim');
+  sendInput(true);
+  const wolvesWon = m.winner === 'wolves';
+  const iWon = (S.role === 'farmer' && !wolvesWon) || (S.role === 'wolf' && wolvesWon);
+  if (S.role === 'spectator') sfx.win(); else (iWon ? sfx.win : sfx.lose)();
+  $('overTitle').textContent = wolvesWon ? 'The wolves win!' : 'The farmer wins!';
+  $('overReason').textContent = m.reason;
+  $('overWolves').textContent = 'Wolves: ' + (m.wolves.map(w => w.name).join(', ') || 'nobody');
+  $('overStats').textContent = `Chickens eaten ${m.eaten}/${m.need}  ·  shells left ${m.shellsLeft}  ·  round lasted ${fmt(m.time)}`;
+  renderLobby();
+  setTimeout(() => show('over'), 900);
+}
+
+const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+function applySnap(m) {
+  S.snap = m;
+  const seen = new Set();
+  for (const [id, k, x, y, dir, f] of m.a) {
+    seen.add(id);
+    let e = S.ents.get(id);
+    if (!e) { e = { id, kind: KINDS[k], x, y, dir, phase: Math.random() * 6 }; S.ents.set(id, e); }
+    e.tx = x; e.ty = y; e.tdir = dir; e.f = f;
+  }
+  for (const id of S.ents.keys()) if (!seen.has(id)) S.ents.delete(id);
+  S.cur = m.cur;
+  $('time').textContent = fmt(m.left);
+  $('eaten').textContent = m.eaten + '/' + m.need;
+  const sh = $('shells'); const total = (S.shellsMax = Math.max(S.shellsMax || 0, m.shells));
+  if (sh.dataset.v !== m.shells + '/' + total) {
+    sh.dataset.v = m.shells + '/' + total;
+    sh.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < m.shells ? '' : 'used'}"></i>`).join('') + ' shells';
+  }
+  const b = $('bell');
+  if (m.bell) { b.hidden = false; b.textContent = m.bell.label + ' ' + m.bell.left; } else b.hidden = true;
+}
+
+function onEvent(e) {
+  if (e.t === 'bell') sfx.bell();
+  if (e.t === 'eat') {
+    sfx.squawk();
+    for (let i = 0; i < 18; i++) S.parts.push({ x: e.x, y: e.y, vx: (Math.random() - .5) * 120, vy: (Math.random() - .5) * 120 - 30, life: 1.4, kind: 'feather' });
+  }
+  if (e.t === 'shot') {
+    sfx.bang(); S.shake = 10; S.flash = .35;
+    for (let i = 0; i < 12; i++) S.parts.push({ x: e.x, y: e.y, vx: (Math.random() - .5) * 60, vy: (Math.random() - .5) * 60 - 20, life: 1, kind: 'smoke' });
+    const hit = e.id !== null ? S.ents.get(e.id) : null;
+    const text = e.wolf ? `Got ${e.name}!` : hit ? `Not a wolf. Poor ${hit.kind}.` : 'Missed!';
+    S.pops.push({ x: Math.max(130, Math.min(W - 130, e.x)), y: Math.max(60, e.y - 20), text, life: 2, good: e.wolf });
+  }
+}
+
+// ---------- input ----------
+const typing = () => ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+function sendInput(release) {
+  if (S.role !== 'wolf') return;
+  const k = S.keys;
+  const m = release ? { t: 'in' } : {
+    t: 'in', u: k.KeyW || k.ArrowUp, d: k.KeyS || k.ArrowDown, l: k.KeyA || k.ArrowLeft, r: k.KeyD || k.ArrowRight,
+    run: k.ShiftLeft || k.ShiftRight, eat: k.KeyF || k.KeyE,
+  };
+  const sig = JSON.stringify(m);
+  if (sig !== S.sentIn) { S.sentIn = sig; send(m); }
+}
+addEventListener('keydown', e => {
+  if (typing()) return;
+  if (S.screen === 'card' && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); show('game'); return; }
+  if (!S.playing) return;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Space' && !e.repeat && S.role === 'wolf') send({ t: 'lie' });
+  S.keys[e.code] = true; sendInput();
+});
+addEventListener('keyup', e => { S.keys[e.code] = false; if (S.playing) sendInput(); });
+addEventListener('blur', () => { S.keys = {}; if (S.playing) sendInput(); });
+
+function toWorld(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+}
+cv.addEventListener('pointermove', e => {
+  const p = toWorld(e); S.mouse.x = p.x; S.mouse.y = p.y; S.mouse.in = true;
+  if (S.role === 'farmer' && S.playing && performance.now() - S.lastCur > 66) {
+    S.lastCur = performance.now(); send({ t: 'cur', x: Math.round(p.x), y: Math.round(p.y) });
+  }
+});
+cv.addEventListener('pointerleave', () => { S.mouse.in = false; });
+cv.addEventListener('pointerdown', e => {
+  if (S.screen === 'card') { show('game'); return; }
+  if (S.role !== 'farmer' || !S.playing || S.screen !== 'game') return;
+  const p = toWorld(e); send({ t: 'shoot', x: p.x, y: p.y });
+});
+
+// ---------- buttons ----------
+const nameVal = () => { const n = $('name').value.trim(); try { localStorage.setItem('witb-name', n); } catch {} return n || 'Player'; };
+try { $('name').value = localStorage.getItem('witb-name') || ''; } catch {}
+async function go(msg) {
+  audio(); $('homeErr').textContent = '';
+  try { await connect(); send(msg); } catch { $('homeErr').textContent = 'Could not reach the server. Is it running?'; }
+}
+$('create').onclick = () => go({ t: 'create', name: nameVal() });
+$('join').onclick = () => {
+  const code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4) { $('homeErr').textContent = 'Room codes have 4 letters.'; return; }
+  go({ t: 'join', name: nameVal(), code });
+};
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('join').click(); });
+$('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('create').click(); });
+$('start').onclick = () => { audio(); $('lobbyErr').textContent = ''; send({ t: 'start' }); };
+$('again').onclick = () => { audio(); send({ t: 'start' }); };
+$('wolves').onchange = () => send({ t: 'settings', wolves: +$('wolves').value });
+$('toLobby').onclick = () => show('lobby');
+$('cardGo').onclick = () => show('game');
+
+// ---------- demo animals for the menu background ----------
+const demo = [];
+for (let i = 0; i < 16; i++) {
+  const kind = i < 9 ? 'sheep' : i < 12 ? 'pig' : 'chicken';
+  const x = 80 + Math.random() * 800, y = 110 + Math.random() * 420;
+  demo.push({ id: -i - 1, kind, x, y, tx: x, ty: y, dir: Math.random() * 6, tdir: 0, f: 0, phase: 0, wait: Math.random() * 3 });
+}
+function demoStep(dt) {
+  for (const d of demo) {
+    d.wait -= dt;
+    if (d.wait <= 0) { d.tx = Math.max(60, Math.min(900, d.x + (Math.random() - .5) * 200)); d.ty = Math.max(100, Math.min(540, d.y + (Math.random() - .5) * 160)); d.wait = 3 + Math.random() * 4; }
+    const dx = d.tx - d.x, dy = d.ty - d.y, dist = Math.hypot(dx, dy);
+    if (dist > 2) { const s = Math.min(dist, 30 * dt); d.x += dx / dist * s; d.y += dy / dist * s; d.dir = Math.atan2(dy, dx); d.f = F.moving; d.phase += dt * 10; }
+    else d.f = 0;
+  }
+}
+
+// ---------- drawing ----------
+function angLerp(a, b, t) { let d = ((b - a + Math.PI * 3) % (Math.PI * 2)) - Math.PI; return a + d * t; }
+
+function legs(e, len, spread, color) {
+  if (e.f & F.lying) return;
+  const s = (e.f & F.moving) ? Math.sin(e.phase) * 3 : 0;
+  ctx.fillStyle = color;
+  for (const [lx, ly, o] of [[6, -spread, s], [6, spread, -s], [-6, -spread, -s], [-6, spread, s]]) ctx.fillRect(lx + o - 2, ly - len / 2, 4, len);
+}
+
+function drawSheep(e) {
+  legs(e, 4, 8, '#2b2420');
+  ctx.fillStyle = '#f4f1ea'; ctx.strokeStyle = '#cfc8b8'; ctx.lineWidth = 1;
+  for (const [x, y, r] of [[-9, 0, 5], [-5, -5, 6], [-5, 5, 6], [4, -5, 6], [4, 5, 6], [0, 0, 8]]) {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  ctx.fillStyle = '#2b2420';
+  ctx.beginPath(); ctx.ellipse(11, 0, 5.5, 4.2, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(9, -5, 2.5, 1.5, -.6, 0, 7); ctx.ellipse(9, 5, 2.5, 1.5, .6, 0, 7); ctx.fill();
+}
+function drawPig(e) {
+  legs(e, 4, 7, '#d98a96');
+  ctx.fillStyle = '#f4a7b3';
+  ctx.beginPath(); ctx.ellipse(0, 0, 13, 9, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(11, 0, 6.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e48797';
+  ctx.beginPath(); ctx.ellipse(17, 0, 2.6, 3.6, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(8, -5); ctx.lineTo(12, -10); ctx.lineTo(13, -4); ctx.moveTo(8, 5); ctx.lineTo(12, 10); ctx.lineTo(13, 4); ctx.fill();
+  ctx.strokeStyle = '#e48797'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(-15, 0, 2.5, 0, 5); ctx.stroke();
+}
+function drawChicken(e) {
+  if (e.f & F.struggle) ctx.translate((Math.random() - .5) * 4, (Math.random() - .5) * 4);
+  ctx.fillStyle = '#e7d9c4';
+  ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-11, -3); ctx.lineTo(-11, 3); ctx.fill();
+  ctx.fillStyle = '#fffdf8';
+  ctx.beginPath(); ctx.arc(0, 0, 6, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(6, 0, 3.6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#d7322a'; ctx.beginPath(); ctx.ellipse(6, 0, 2.2, 1.2, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f2b233'; ctx.beginPath(); ctx.moveTo(9, -1.5); ctx.lineTo(12.5, 0); ctx.lineTo(9, 1.5); ctx.fill();
+  if (e.f & F.struggle) { ctx.fillStyle = '#fffdf8'; ctx.beginPath(); ctx.ellipse(0, -7, 5, 2, Math.random(), 0, 7); ctx.ellipse(0, 7, 5, 2, -Math.random(), 0, 7); ctx.fill(); }
+}
+function drawWolfBody() {
+  ctx.fillStyle = '#6e7280';
+  ctx.beginPath(); ctx.ellipse(0, 0, 14, 8, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-12, 0); ctx.quadraticCurveTo(-22, -6, -24, 2); ctx.quadraticCurveTo(-18, 2, -12, 3); ctx.fill();
+  ctx.beginPath(); ctx.arc(12, 0, 6.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(15, -3); ctx.lineTo(23, 0); ctx.lineTo(15, 3); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(9, -4); ctx.lineTo(10, -11); ctx.lineTo(14, -5); ctx.moveTo(9, 4); ctx.lineTo(10, 11); ctx.lineTo(14, 5); ctx.fill();
+}
+
+function drawAnimal(e) {
+  const dead = e.f & F.dead, isWolf = e.f & F.wolf;
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,.15)';
+  ctx.beginPath(); ctx.ellipse(2, 4, e.kind === 'chicken' ? 8 : 15, e.kind === 'chicken' ? 5 : 9, 0, 0, 7); ctx.fill();
+  ctx.save();
+  ctx.rotate(e.dir);
+  if (e.f & F.lying) ctx.scale(1.15, .8);
+  if (dead) ctx.globalAlpha = .7;
+  if (dead && isWolf) drawWolfBody();
+  else if (e.kind === 'sheep') drawSheep(e);
+  else if (e.kind === 'pig') drawPig(e);
+  else drawChicken(e);
+  ctx.restore();
+  if (dead) {
+    ctx.strokeStyle = '#b3261e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-5, -5); ctx.lineTo(5, 5); ctx.moveTo(5, -5); ctx.lineTo(-5, 5); ctx.stroke();
+  }
+  if ((e.f & F.lying) && !dead) {
+    ctx.fillStyle = '#fff8ec'; ctx.font = '800 11px Nunito, sans-serif';
+    const b = (performance.now() / 600 + e.id) % 1;
+    ctx.globalAlpha = 1 - b; ctx.fillText('z', 8 + b * 6, -12 - b * 10); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+function drawMarks() {
+  const t = performance.now() / 1000;
+  for (const e of S.ents.values()) {
+    const mine = S.role === 'wolf' && e.id === S.you;
+    const isWolf = (e.f & F.wolf) || S.over?.wolves.some(w => w.id === e.id);
+    if (!mine && !isWolf) continue;
+    if (mine && !(e.f & F.dead)) {
+      ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -t * 20;
+      ctx.beginPath(); ctx.arc(e.x, e.y, 20, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    } else if (isWolf && (S.role !== 'farmer' || S.over || (e.f & F.dead))) {
+      ctx.strokeStyle = '#e0322a'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(e.x, e.y, 20, 0, 7); ctx.stroke();
+      const name = S.over?.wolves.find(w => w.id === e.id)?.name || S.pack.find(p => p.id === e.id)?.name;
+      if (name) {
+        ctx.font = '800 12px Nunito, sans-serif'; ctx.textAlign = 'center';
+        const w = ctx.measureText(name).width + 10;
+        const lx = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, e.x)), ly = Math.max(52, e.y - 28);
+        ctx.fillStyle = '#e0322a'; ctx.fillRect(lx - w / 2, ly - 12, w, 16);
+        ctx.fillStyle = '#fff'; ctx.fillText(name, lx, ly);
+      }
+    }
+  }
+}
+
+function crosshair(x, y, remote) {
+  ctx.save();
+  ctx.globalAlpha = remote ? .65 : 1;
+  ctx.strokeStyle = '#e0322a'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(x, y, 14, 0, 7);
+  ctx.moveTo(x - 22, y); ctx.lineTo(x - 7, y); ctx.moveTo(x + 7, y); ctx.lineTo(x + 22, y);
+  ctx.moveTo(x, y - 22); ctx.lineTo(x, y - 7); ctx.moveTo(x, y + 7); ctx.lineTo(x, y + 22);
+  ctx.stroke();
+  if (remote) { ctx.fillStyle = '#e0322a'; ctx.font = '800 11px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Farmer', x, y + 34); }
+  ctx.restore();
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const inRound = S.screen === 'game' || S.screen === 'card' || S.screen === 'over';
+  const list = inRound ? [...S.ents.values()] : demo;
+  if (!inRound) demoStep(dt);
+  else {
+    const k = 1 - Math.exp(-dt * 14);
+    for (const e of list) {
+      e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.dir = angLerp(e.dir, e.tdir, k);
+      if (e.f & F.moving) e.phase += dt * ((e.f & F.running) ? 22 : 11);
+      if ((e.f & F.running) && Math.random() < dt * 6) S.parts.push({ x: e.x, y: e.y + 4, vx: (Math.random() - .5) * 20, vy: -10, life: .6, kind: 'dust' });
+    }
+  }
+
+  ctx.save();
+  if (S.shake > 0) { ctx.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake); S.shake = Math.max(0, S.shake - dt * 40); }
+  ctx.drawImage(bg, 0, 0, W, H);
+  // dead bodies first, then living animals sorted by y so lower ones overlap upper ones
+  list.sort((a, b) => ((b.f & F.dead) - (a.f & F.dead)) || a.y - b.y);
+  for (const e of list) drawAnimal(e);
+  if (inRound) drawMarks();
+
+  for (const p of S.parts) {
+    p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .96; p.vy = p.vy * .96 + (p.kind === 'feather' ? 25 * dt : 0);
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+    if (p.kind === 'feather') { ctx.fillStyle = '#fffdf8'; ctx.beginPath(); ctx.ellipse(p.x, p.y, 4, 1.6, p.life * 4, 0, 7); ctx.fill(); }
+    else if (p.kind === 'smoke') { ctx.fillStyle = '#ddd'; ctx.beginPath(); ctx.arc(p.x, p.y, 6 + (1 - p.life) * 10, 0, 7); ctx.fill(); }
+    else { ctx.fillStyle = '#b89565'; ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  S.parts = S.parts.filter(p => p.life > 0);
+
+  for (const p of S.pops) {
+    p.life -= dt; p.y -= 18 * dt;
+    ctx.globalAlpha = Math.min(1, p.life);
+    ctx.font = '22px "Lilita One", sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = '#2b1d14'; ctx.strokeText(p.text, p.x, p.y);
+    ctx.fillStyle = p.good ? '#ffd23f' : '#fff8ec'; ctx.fillText(p.text, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+  S.pops = S.pops.filter(p => p.life > 0);
+
+  if (S.playing && S.role === 'farmer' && S.mouse.in) crosshair(S.mouse.x, S.mouse.y, false);
+  else if (S.playing && S.cur && S.role !== 'farmer') crosshair(S.cur.x, S.cur.y, true);
+  ctx.restore();
+
+  if (S.flash > 0) { ctx.fillStyle = `rgba(255,255,240,${S.flash})`; ctx.fillRect(0, 0, W, H); S.flash = Math.max(0, S.flash - dt * 1.5); }
+  if (!inRound) { ctx.fillStyle = 'rgba(43,29,20,.25)'; ctx.fillRect(0, 0, W, H); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+show('home');
+}

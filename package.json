@@ -1,0 +1,16 @@
+{
+  "name": "wolf-in-the-barn",
+  "version": "0.1.0",
+  "description": "Online social-stealth party game: wolves hide among farm animals, the farmer hunts them.",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/sim-test.js && node test/server-test.js"
+  },
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "ws": "^8.23.2"
+  }
+}
