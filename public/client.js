@@ -70,33 +70,21 @@ bg.width = W; bg.height = H;
   for (let y = 0; y < H; y += 24) { g.beginPath(); g.moveTo(0, y); g.lineTo(FENCE, y); g.moveTo(W - FENCE, y); g.lineTo(W, y); g.stroke(); }
 }
 
-// ---------- sound (synthesized, no files needed) ----------
-let ac = null;
-function audio() { try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); } catch { ac = null; } }
-function tone(freq, dur, type = 'sine', vol = .2, slide = 0) {
-  if (!ac) return;
-  const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
-  o.type = type; o.frequency.setValueAtTime(freq, t);
-  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+// ---------- sound (made in audio.js) ----------
+const sfx = Sound.sfx;
+function renderSound() {
+  const off = Sound.muted || Sound.volume === 0;
+  $('soundBtn').classList.toggle('off', off);
+  $('soundBtn').setAttribute('aria-label', off ? 'Sound settings (sound is off)' : 'Sound settings');
+  $('mute').textContent = Sound.muted ? 'Unmute' : 'Mute';
+  $('volume').value = Sound.muted ? 0 : Math.round(Sound.volume * 100);
 }
-function noise(dur, vol = .5) {
-  if (!ac) return;
-  const n = ac.sampleRate * dur, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
-  const s = ac.createBufferSource(), g = ac.createGain();
-  s.buffer = b; g.gain.value = vol; s.connect(g).connect(ac.destination); s.start();
-}
-const sfx = {
-  bell() { tone(880, 1.2, 'sine', .25); setTimeout(() => tone(1320, .9, 'sine', .12), 60); },
-  // two wooden knocks, higher on the last second before the bell
-  warn(left) { const f = left > 1 ? 330 : 440; tone(f, .16, 'triangle', .3, f * .7); setTimeout(() => tone(f, .16, 'triangle', .22, f * .7), 130); },
-  bang() { noise(.35, .7); tone(90, .3, 'square', .25, 40); },
-  squawk() { tone(700, .12, 'square', .1, 1200); setTimeout(() => tone(900, .15, 'square', .1, 500), 120); },
-  win() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, .25, 'triangle', .15), i * 110)); },
-  lose() { [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, .35, 'triangle', .15), i * 160)); },
-};
+$('soundBtn').onclick = () => { $('soundBox').hidden = !$('soundBox').hidden; $('soundBtn').blur(); };
+$('mute').onclick = () => { Sound.setMuted(!Sound.muted); renderSound(); $('mute').blur(); };
+$('volume').oninput = () => { Sound.setVolume($('volume').value / 100); renderSound(); };
+for (const t of ['change', 'pointerup']) $('volume').addEventListener(t, () => $('volume').blur()); // give the arrow keys back to the game
+cv.addEventListener('pointerdown', () => { $('soundBox').hidden = true; });
+renderSound();
 
 // ---------- networking ----------
 function connect() {
@@ -218,6 +206,7 @@ const COACH = {
 };
 function endPractice(done) {
   if (!S.practice) return;
+  Sound.setScene({ playing: false, left: 999, animals: demo });
   S.playing = false; S.practice = false; S.role = null; S.keys = {}; S.held = {};
   if (done) try { localStorage.setItem('witb-practised', '1'); } catch {}
   show(S.code ? 'lobby' : 'home');
@@ -230,6 +219,7 @@ function practiceButtons() {
 
 function endRound(m) {
   S.playing = false; S.over = m;
+  Sound.setScene({ playing: false, left: 999, animals: demo });
   cv.classList.remove('aim');
   sendInput(true);
   const wolvesWon = m.winner === 'wolves';
@@ -256,6 +246,8 @@ function applySnap(m) {
   }
   for (const id of S.ents.keys()) if (!seen.has(id)) S.ents.delete(id);
   S.cur = m.cur;
+  // Every living animal is equally likely to make a noise, wolf or not.
+  Sound.setScene({ playing: S.playing && !S.practice, left: m.left, animals: [...S.ents.values()].filter(e => !(e.f & F.dead)) });
   $('time').textContent = fmt(m.left);
   $('eaten').textContent = m.eaten + '/' + m.need;
   const sh = $('shells'); const total = (S.shellsMax = Math.max(S.shellsMax || 0, m.shells));
@@ -345,6 +337,7 @@ function sendInput(release) {
 }
 addEventListener('keydown', e => {
   if (typing()) return;
+  if (e.code === 'KeyM' && !e.repeat) { Sound.setMuted(!Sound.muted); renderSound(); return; }
   if (S.screen === 'card' && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); show('game'); return; }
   if (!S.playing) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -392,7 +385,7 @@ cv.addEventListener('pointerdown', e => {
 const nameVal = () => { const n = $('name').value.trim(); try { localStorage.setItem('witb-name', n); } catch {} return n || 'Player'; };
 try { $('name').value = localStorage.getItem('witb-name') || ''; } catch {}
 async function go(msg) {
-  audio(); $('homeErr').textContent = '';
+  $('homeErr').textContent = '';
   try { await connect(); send(msg); } catch { $('homeErr').textContent = 'Could not reach the server. Is it running?'; }
 }
 $('create').onclick = () => go({ t: 'create', name: nameVal() });
@@ -403,8 +396,8 @@ $('join').onclick = () => {
 };
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('join').click(); });
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('create').click(); });
-$('start').onclick = () => { audio(); $('lobbyErr').textContent = ''; send({ t: 'start' }); };
-$('again').onclick = () => { audio(); send({ t: 'start' }); };
+$('start').onclick = () => { $('lobbyErr').textContent = ''; send({ t: 'start' }); };
+$('again').onclick = () => { send({ t: 'start' }); };
 $('wolves').onchange = () => send({ t: 'settings', wolves: +$('wolves').value });
 $('toLobby').onclick = () => show('lobby');
 $('cardGo').onclick = () => show('game');
@@ -629,5 +622,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+Sound.setScene({ playing: false, left: 999, animals: demo });
 show('home');
 }

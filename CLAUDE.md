@@ -20,6 +20,7 @@
 - `snap.me` (`near`, `eat`) is private to that wolf. Never send it to anyone else.
 - `server.js`: static file server for `public/` + WebSocket rooms (4-letter codes, max 10 players). One `setInterval` loop per active room at `CFG.tickRate` (20 Hz).
 - `public/client.js`: lobby UI, input, rendering, interpolation, sounds. Draws whatever snapshots say; makes no game decisions.
+- `public/audio.js`: `window.Sound`, all music, ambience and effects, generated with Web Audio (no files; see `docs/CREDITS.md`). Animal noises are random per browser and must stay unrelated to who the wolf is. `Sound.probe()` reports the output level for tests.
 - `test/sim-test.js`: headless rule tests for `game.js`.
 - `test/motion.js`: measures player and bot walking side by side. `node test/motion.js [other-game.js]` prints the table; `sim-test.js` fails if they drift apart.
 - `test/server-test.js`: starts the real server on port 3987 and tests it over HTTP/WebSocket (multi-wolf, mid-round join, farmer quitting, hostile input).
@@ -38,6 +39,7 @@
 - Implemented and verified (unit tests + two-tab browser test, 2026-12-16): rooms/lobby/join by code; host picks 1-3 wolves; farmer rotates each round; extra players spectate and see wolves; bot AI (graze, wander); bells (freeze, lie down, trough, scatter) with random bot reaction delay; wolf move/run/lie/eat; farmer shooting with shells and cooldown; win by catching all wolves / eating chickens / out of shells / timer; farmer cursor shown to others; disconnect handling; end screen with wolf reveal.
 - Stage 1 of `PLAN.md` (shared movement, natural wandering, bell warnings, key buttons, one more shell): implemented and verified with tests and a two-tab round, 2026-12-30. Committed locally; not live until pushed.
 - Stage 2 (goal pill, role cards, `ready` time, eat hint, solo practice): implemented and tested 2026-12-31. No pig role: the user meant the wolves.
+- Stage 3 (ambience, music, volume, mute): implemented 2026-12-31. Signal levels tested; nobody has judged it by ear yet.
 - Implemented but not yet verified by a real multi-person playtest: game balance (timings, speeds, shells, chicken goal). Multi-wolf rounds and mid-round joining pass automated tests (2026-12-30).
 - Planned: Stages 2-4 of `PLAN.md` (clear goals, sound, phones), playtest-driven tuning, emotes, better art, then possible Godot 3D version (Stages 3-7 of the plan).
 

@@ -24,9 +24,11 @@ Feedback: the user did not understand what "eat chickens" means, and asked for a
 - [x] Role card explains that you are a wolf dressed as a sheep. 8 seconds to read it before the round starts (no clock, shots or eating).
 - [x] Practice alone (about a minute): walk, sleep, wake up, eat. From the first screen or the lobby.
 
-## Stage 3: Sound
-- [ ] Birds, wind, quiet animal noises, soft music that gets tense in the last 30 seconds, volume slider and mute.
-- Use clearly licensed free sounds. Ask before downloading any.
+## Stage 3: Sound (built and tested locally 2026-12-31)
+- [x] Wind, birds, quiet sheep, pig and chicken noises.
+- [x] Soft music that turns fast and tense in the last 30 seconds, and dips under the bell warning.
+- [x] Volume slider and mute (button at the bottom left, or the M key). The browser remembers the setting.
+- Decision: every sound is generated in `public/audio.js`, so no sound files were downloaded and there is nothing to license. Recorded CC0 sounds could replace the animal voices later if they sound too electronic. See `docs/CREDITS.md`.
 
 ## Stage 4: Phones (last, because the buttons depend on the final actions)
 - [ ] Same link, played sideways, no install.

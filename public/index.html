@@ -22,6 +22,15 @@
     </div>
   </div>
   <div id="hint" hidden></div>
+  <div id="sound">
+    <button id="soundBtn" tabindex="-1" title="Sound (M to mute)">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="waves" d="M16 9q2 3 0 6M18.5 6.5q4 5.5 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="cross" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+    <div id="soundBox" hidden>
+      <input type="range" id="volume" min="0" max="100" step="5" aria-label="Volume">
+      <button id="mute">Mute</button>
+    </div>
+  </div>
 
   <!-- Wolf controls. Real buttons, so they also work with a mouse or a finger.
        tabindex -1: every one has its own key already, and Space must not press a focused button. -->
@@ -95,6 +104,7 @@
     <button id="toLobby" class="ghost">Back to lobby</button>
   </section>
 </div>
+<script src="audio.js"></script>
 <script src="client.js"></script>
 </body>
 </html>

@@ -42,6 +42,7 @@ The farmer changes every round, and the host picks 1 to 3 wolves.
 | --- | --- |
 | `game.js` | Rules, animal behaviour and all the tuning numbers |
 | `server.js` | Web server, rooms and messages |
+| `public/audio.js` | Music and sounds, all generated in code (see [credits](docs/CREDITS.md)) |
 | `public/` | The game screen, controls and sound |
 | `test/` | Automated tests |
 
