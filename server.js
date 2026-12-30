@@ -60,11 +60,12 @@ function startRound(room) {
   const gp = [{ id: farmer.id, name: farmer.name, role: 'farmer' }];
   others.forEach((p, i) => gp.push({ id: p.id, name: p.name, role: i < wolfCount ? 'wolf' : 'spectator' }));
 
-  room.game = new Game(gp);
+  for (const p of room.players) stopPractice(p.ws);
+  room.game = new Game(gp, { ready: CFG.readySec });
   for (const p of room.players) {
     const g = gp.find(x => x.id === p.id);
     const pack = g.role === 'wolf' ? gp.filter(x => x.role === 'wolf').map(x => ({ name: x.name, id: x.animal })) : [];
-    send(p.ws, { t: 'start', role: g.role, you: g.animal ?? null, pack, farmer: farmer.name, shells: room.game.shells, need: room.game.need, roundSec: CFG.roundSec });
+    send(p.ws, { t: 'start', role: g.role, you: g.animal ?? null, pack, farmer: farmer.name, shells: room.game.shells, need: room.game.need, wolves: wolfCount, roundSec: CFG.roundSec });
   }
   broadcast(room, lobbyState(room));
 
@@ -90,7 +91,32 @@ function tick(room, dt) {
   }
 }
 
+// --- practice ----------------------------------------------------------------
+// A private one-player game that teaches the wolf's moves. It belongs to the
+// connection, not to a room, so it works before or after joining one.
+function startPractice(ws) {
+  const game = new Game([{ id: ws.pid, name: 'You', role: 'wolf' }], { practice: true });
+  const dt = 1 / CFG.tickRate;
+  const loop = setInterval(() => {
+    game.step(dt);
+    const events = game.takeEvents();
+    send(ws, game.snapshot(ws.pid));
+    if (events.length) send(ws, { t: 'ev', list: events });
+    if (game.practice.doneFor > 5) stopPractice(ws, true);
+    else if (game.time > 300) stopPractice(ws); // forgotten in a background tab
+  }, 1000 / CFG.tickRate);
+  ws.practice = { game, loop };
+  send(ws, { t: 'start', practice: true, role: 'wolf', you: game.players[0].animal, pack: [], farmer: '', shells: 0, need: 1, wolves: 1, roundSec: CFG.roundSec });
+}
+function stopPractice(ws, done = false) {
+  if (!ws.practice) return;
+  clearInterval(ws.practice.loop);
+  ws.practice = null;
+  send(ws, { t: 'practiceEnd', done });
+}
+
 function leave(ws) {
+  if (ws.practice) { clearInterval(ws.practice.loop); ws.practice = null; }
   const room = rooms.get(ws.room);
   if (!room) return;
   room.players = room.players.filter(p => p.ws !== ws);
@@ -111,7 +137,15 @@ wss.on('connection', ws => {
     if (!m || typeof m.t !== 'string') return;
     const room = rooms.get(ws.room);
 
-    if (m.t === 'create' && !room) {
+    if (ws.practice && ['create', 'join', 'practiceQuit'].includes(m.t)) stopPractice(ws);
+    if (ws.practice) {
+      if (['in', 'lie'].includes(m.t)) ws.practice.game.input(ws.pid, m);
+      if (m.t !== 'start' && m.t !== 'settings') return;
+    }
+
+    if (m.t === 'practice' && !(room && room.game)) {
+      startPractice(ws);
+    } else if (m.t === 'create' && !room) {
       const r = { code: newCode(), players: [], host: ws.pid, wolves: 1, farmerTurn: 0, game: null, loop: null };
       rooms.set(r.code, r);
       ws.room = r.code;
@@ -129,7 +163,7 @@ wss.on('connection', ws => {
       // Joined mid-round: watch as a spectator until the next round.
       if (r.game) {
         r.game.players.push({ id: ws.pid, name: cleanName(m.name), role: 'spectator' });
-        send(ws, { t: 'start', role: 'spectator', you: null, pack: [], farmer: r.game.players.find(p => p.role === 'farmer')?.name || '', shells: r.game.shells, need: r.game.need, roundSec: CFG.roundSec });
+        send(ws, { t: 'start', role: 'spectator', you: null, pack: [], farmer: r.game.players.find(p => p.role === 'farmer')?.name || '', shells: r.game.shells, need: r.game.need, wolves: r.game.players.filter(p => p.animal !== undefined).length, roundSec: CFG.roundSec });
       }
     } else if (!room) {
       return;

@@ -200,7 +200,7 @@ test('the farmer gets the same data whichever sheep is the wolf', () => {
       assert.strictEqual(JSON.stringify(g.snapshot(1)), before);
       other.owner = null; w.owner = 2; g.players[1].animal = w.id;
       const s = g.snapshot(1);
-      assert.deepStrictEqual(Object.keys(s).sort(), ['a', 'bell', 'cur', 'eaten', 'left', 'need', 'shells', 't', 'warn']);
+      assert.deepStrictEqual(Object.keys(s).sort(), ['a', 'bell', 'cur', 'eaten', 'left', 'need', 'ready', 'shells', 't', 'warn']);
       assert.ok(s.a.every(r => r.length === 6), 'no extra fields per animal');
     };
     g.input(2, { t: 'in', r: true, run: true }); run(g, 0.5); check();
@@ -208,6 +208,47 @@ test('the farmer gets the same data whichever sheep is the wolf', () => {
     g.input(2, { t: 'lie' }); run(g, 1.5); check();
     run(g, 1); check();
   }
+});
+
+test('get-ready time: nobody can shoot or eat and the clock waits', () => {
+  const g = new Game(players(), { ready: CFG.readySec });
+  const w = g.animals.find(a => a.owner === 2), c = g.animals.find(a => a.kind === 'chicken');
+  g.input(2, { t: 'in', eat: true });
+  for (let i = 0; i < 100; i++) { w.x = c.x - 15; w.y = c.y; g.step(0.05); }
+  g.input(1, { t: 'shoot', x: w.x, y: w.y });
+  assert.ok(g.eaten === 0 && w.alive && g.shells === 1 + CFG.extraShells && g.left === CFG.roundSec);
+  run(g, 4);
+  assert.ok(g.ready === 0 && g.left < CFG.roundSec, 'the round should have started');
+});
+
+test('only the wolf itself is told it can eat', () => {
+  const g = new Game(players()); g.nextBell = 999;
+  const w = g.animals.find(a => a.owner === 2), c = g.animals.find(a => a.kind === 'chicken');
+  g.input(2, { t: 'in', eat: true });
+  for (let i = 0; i < 15; i++) { w.x = c.x - 15; w.y = c.y; g.step(0.05); }
+  const me = g.snapshot(2).me;
+  assert.ok(me.near && me.eat > 0 && me.eat < 1);
+  for (const pid of [1, 3]) assert.ok(!('me' in g.snapshot(pid)));
+});
+
+test('practice teaches walk, sleep, wake and eat, and repeats a missed bell', () => {
+  const g = new Game([{ id: 2, name: 'You', role: 'wolf' }], { practice: true });
+  const w = g.wolfAnimals()[0], step = () => g.snapshot(2).step;
+  assert.strictEqual(step(), 'walk');
+  g.input(2, { t: 'in', r: true }); run(g, 5);
+  assert.strictEqual(step(), 'sleep');
+  g.input(2, { t: 'in' }); run(g, 10); // sleeps through nothing: the bell passes
+  assert.strictEqual(step(), 'sleep');
+  for (let i = 0; i < 400 && !g.bell; i++) g.step(0.05);
+  g.input(2, { t: 'lie' }); run(g, 1);
+  assert.strictEqual(step(), 'wake');
+  run(g, 6); g.input(2, { t: 'lie' }); run(g, 0.2);
+  assert.strictEqual(step(), 'eat');
+  g.input(2, { t: 'in', eat: true });
+  for (let i = 0; i < 80 && !g.eaten; i++) { const c = g.animals.find(a => a.kind === 'chicken' && a.alive); w.x = c.x - 15; w.y = c.y; g.step(0.05); }
+  g.step(0.05);
+  assert.strictEqual(step(), 'done');
+  assert.ok(!g.over);
 });
 
 console.log(`\n${passed} tests passed`);

@@ -15,10 +15,10 @@
   <div id="hud" hidden>
     <div class="pill" id="roleTag"></div>
     <div id="bell" hidden></div>
-    <div class="stats">
+    <div class="stats" id="stats">
       <div class="pill" title="Time left"><span id="time">3:00</span></div>
       <div class="pill" title="Shells left" id="shells"></div>
-      <div class="pill" title="Chickens eaten"><span id="eaten">0/3</span> chickens</div>
+      <div class="pill" id="eatenPill" title="Chickens eaten"><span id="eaten">0/3</span> chickens</div>
     </div>
   </div>
   <div id="hint" hidden></div>
@@ -38,9 +38,11 @@
     <button tabindex="-1" data-act="eat" data-cue="eat"><kbd>F</kbd>Eat</button>
   </div>
 
+  <div id="coach" hidden><span id="coachText" role="status"></span><button id="coachQuit" tabindex="-1">Leave practice</button></div>
+
   <section id="home" class="panel">
     <h1>Wolf in the Barn</h1>
-    <p class="tag">Hide among the animals. Copy the bell. Eat the chickens. Don't get shot.</p>
+    <p class="tag">You're a wolf dressed as a sheep. Fool the farmer and steal the chickens.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="16" autocomplete="off" placeholder="e.g. Sam">
     <button id="create" class="big">Create a room</button>
@@ -49,6 +51,7 @@
       <input id="code" maxlength="4" autocomplete="off" placeholder="CODE" aria-label="Room code">
       <button id="join">Join</button>
     </div>
+    <button id="practiceHome" class="ghost">Practise alone (1 minute)</button>
     <p class="err" id="homeErr" role="alert"></p>
   </section>
 
@@ -64,10 +67,11 @@
     </div>
     <p class="small" id="waitHost">Waiting for the host to start...</p>
     <p class="err" id="lobbyErr" role="alert"></p>
+    <button id="practiceLobby" class="ghost">New here? Practise first (1 minute)</button>
     <details>
       <summary>How to play</summary>
-      <p><b>Farmer:</b> one wolf (or more) is hiding as a sheep. Watch for anyone moving strangely. Click to shoot. Shoot an innocent animal and you waste a shell.</p>
-      <p><b>Wolf:</b> move with WASD or arrows, hold Shift to run. You hear a warning 2 seconds before each bell. When it rings, do what the animals do: freeze, sleep (Space), run to the trough or scatter. Don't move early, the animals wait for the bell. Hold F next to a chicken to eat it.</p>
+      <p><b>Farmer:</b> one of the sheep is a wolf in disguise (sometimes more than one). Watch for anyone moving strangely. Click to shoot. Shoot an innocent animal and you waste a shell.</p>
+      <p><b>Wolf:</b> you're dressed as a sheep, and you're here to eat the chickens in the yard by the hen house. Move with WASD or arrows, hold Shift to run. You hear a warning 2 seconds before each bell. When it rings, do what the animals do: freeze, sleep (Space), run to the trough or scatter. Don't move early, the animals wait for the bell. Stand next to a chicken and hold F to eat it. Eat enough of them, or stay hidden until time runs out, and you win.</p>
       <p><b>Everyone else</b> spectates and can see the wolves. Shout at the farmer.</p>
       <p>The farmer role rotates every round.</p>
     </details>
@@ -75,7 +79,9 @@
 
   <section id="card" class="panel" hidden>
     <h2 id="cardTitle"></h2>
+    <canvas id="cardPic" width="520" height="150" aria-hidden="true"></canvas>
     <p id="cardText"></p>
+    <ul id="cardList"></ul>
     <button id="cardGo" class="big">Got it</button>
   </section>
 

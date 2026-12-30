@@ -6,6 +6,7 @@ const CFG = {
   W: 960, H: 600, fence: 30,
   tickRate: 20,                 // simulation steps per second
   roundSec: 180,
+  readySec: 8,                  // time to read your role: no clock, no shooting, no eating
   bellEvery: [16, 28],          // seconds between bells (random in range, warning included)
   warnSec: 2,                   // everyone is told which bell is coming this long before it rings
   react: [0.15, 0.9],           // how late bots react to the bell (seconds)
@@ -61,8 +62,12 @@ function randomSpot(kind) {
 
 class Game {
   // players: [{ id, name, role: 'farmer' | 'wolf' | 'spectator' }]
-  constructor(players) {
+  // ready: seconds before the round really starts.
+  // practice: one wolf alone, guided step by step, with no clock and no farmer.
+  constructor(players, { ready = 0, practice = false } = {}) {
     this.players = players;
+    this.ready = ready;
+    this.practice = practice ? { step: 'walk', walked: 0, slept: false, doneFor: 0 } : null;
     this.left = CFG.roundSec;
     this.animals = [];
     this.events = [];
@@ -104,6 +109,12 @@ class Game {
     const wolves = this.wolfAnimals().length;
     this.shells = wolves + CFG.extraShells;
     this.need = 1 + wolves * 2; // chickens the wolves must eat to win
+    if (this.practice) {
+      this.need = 1;
+      this.nextBell = Infinity; // the lesson rings its own bell
+      const w = this.wolfAnimals()[0];
+      w.x = CFG.W / 2; w.y = CFG.H / 2 + 20;
+    }
   }
 
   wolfAnimals() { return this.animals.filter(a => a.owner !== null); }
@@ -129,7 +140,7 @@ class Game {
 
   shoot(p, x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (this.cool > 0 || this.shells <= 0) return;
+    if (this.ready > 0 || this.cool > 0 || this.shells <= 0) return;
     this.shells--;
     this.cool = CFG.shotCooldown;
     let hit = null, best = Infinity;
@@ -180,8 +191,13 @@ class Game {
   // --- simulation ---------------------------------------------------------
   step(dt) {
     if (this.over) return;
-    this.left -= dt;
     this.time += dt;
+    if (this.ready > 0) {
+      this.ready = Math.max(0, this.ready - dt);
+      return this.moveAll(dt);
+    }
+    if (this.practice) this.stepPractice(dt);
+    else this.left -= dt;
     this.cool = Math.max(0, this.cool - dt);
     if (this.left <= 0) { this.left = 0; return this.end('wolves', 'The wolves survived until morning.'); }
 
@@ -206,6 +222,10 @@ class Game {
       if (this.nextBell <= 0) this.warn = { type: pick(BELL_TYPES), left: CFG.warnSec };
     }
 
+    this.moveAll(dt);
+  }
+
+  moveAll(dt) {
     for (const a of this.animals) a.struggle = false;
     for (const a of this.animals) {
       if (!a.alive) continue;
@@ -213,6 +233,34 @@ class Game {
       else this.stepBot(a, dt);
     }
     this.separate();
+  }
+
+  // Walk about -> sleep when the bell rings -> wake up -> eat a chicken.
+  stepPractice(dt) {
+    const p = this.practice, w = this.wolfAnimals()[0];
+    if (!w) return;
+    if (p.step === 'walk') {
+      p.walked += w.v * dt;
+      if (p.walked > 60) p.step = 'sleep';
+    } else if (p.step === 'sleep') {
+      if (!this.bell && !this.warn) this.warn = { type: 'lie', left: CFG.warnSec + 1 }; // missed it? it rings again
+      if (this.bell && w.lying) p.step = 'wake';
+    } else if (p.step === 'wake') {
+      if (!this.bell && !w.lying) p.step = 'eat';
+    } else if (p.step === 'eat') {
+      if (this.eaten > 0) p.step = 'done';
+    } else p.doneFor += dt;
+  }
+
+  // Not while everyone reads their role, and not before the practice gets to it.
+  canEat() { return this.ready <= 0 && (!this.practice || this.practice.step === 'eat'); }
+
+  // The chicken this wolf could eat right now, if any. It sticks with the one
+  // it already started on, so two chickens close together can't reset the progress.
+  chickenInReach(a) {
+    const dist = c => Math.hypot(c.x - a.x, c.y - a.y);
+    const near = this.animals.filter(c => c.kind === 'chicken' && c.alive && dist(c) < CFG.eatRange);
+    return near.find(c => c.id === a.eatId) || near.sort((p, q) => dist(p) - dist(q))[0] || null;
   }
 
   // The one and only way an animal moves. Bots and players both come through
@@ -261,16 +309,8 @@ class Game {
     const vy = (k.d ? 1 : 0) - (k.u ? 1 : 0);
     const walking = vx !== 0 || vy !== 0;
     // Eating: hold eat while standing next to a chicken.
-    if (k.eat && !walking && !a.moving && !a.lying && !a.wantLie) {
-      // Stick with the chicken we already started eating, so two chickens
-      // standing close together can't keep resetting the progress.
-      let target = this.animals.find(c => c.id === a.eatId && c.alive && Math.hypot(c.x - a.x, c.y - a.y) < CFG.eatRange) || null;
-      let best = CFG.eatRange;
-      if (!target) for (const c of this.animals) {
-        if (c.kind !== 'chicken' || !c.alive) continue;
-        const d = Math.hypot(c.x - a.x, c.y - a.y);
-        if (d < best) { best = d; target = c; }
-      }
+    if (k.eat && this.canEat() && !walking && !a.moving && !a.lying && !a.wantLie) {
+      const target = this.chickenInReach(a);
       if (target) {
         if (a.eatId !== target.id) { a.eatId = target.id; a.eatT = 0; }
         a.eatT += dt;
@@ -281,7 +321,7 @@ class Game {
           this.eaten++;
           this.events.push({ t: 'eat', id: target.id, x: Math.round(target.x), y: Math.round(target.y) });
           a.eatT = 0; a.eatId = -1;
-          if (this.eaten >= this.need) this.end('wolves', 'The wolves had a chicken feast.');
+          if (this.eaten >= this.need && !this.practice) this.end('wolves', 'The wolves had a chicken feast.');
         }
         return;
       }
@@ -428,13 +468,23 @@ class Game {
       if (isWolf && (showAll || role === 'wolf' || !x.alive)) f |= F.wolf;
       a.push([x.id, KIND_CODE[x.kind], Math.round(x.x * 10) / 10, Math.round(x.y * 10) / 10, Math.round(x.dir * 100) / 100, f]);
     }
-    return {
-      t: 's', left: Math.ceil(this.left), shells: this.shells, eaten: this.eaten, need: this.need,
+    const snap = {
+      t: 's', ready: Math.ceil(this.ready), left: Math.ceil(this.left), shells: this.shells, eaten: this.eaten, need: this.need,
       bell: this.bell ? { type: this.bell.type, label: BELLS[this.bell.type].label, left: Math.ceil(this.bell.left) } : null,
       warn: this.warn ? { type: this.warn.type, label: BELLS[this.warn.type].label, left: Math.ceil(this.warn.left) } : null,
       cur: role === 'farmer' ? null : this.farmerCursor,
       a,
     };
+    // Private hints for the wolf's own screen. Nobody else gets these.
+    if (role === 'wolf') {
+      const me = this.animals.find(x => x.owner === pid);
+      if (me && me.alive) snap.me = {
+        near: this.canEat() && !me.wantLie && !!this.chickenInReach(me),
+        eat: Math.round(me.eatT / CFG.eatSec * 100) / 100,
+      };
+      if (this.practice) snap.step = this.practice.step;
+    }
+    return snap;
   }
 
   takeEvents() { const e = this.events; this.events = []; return e; }

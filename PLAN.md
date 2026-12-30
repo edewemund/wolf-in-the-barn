@@ -17,11 +17,12 @@ To do:
 - [x] Key buttons on screen (`SPACE Sleep`, `F Eat`, move, run). The right one lights up during the warning; Sleep becomes "Wake up" while lying down.
 - [x] Check the balance: better hiding makes the farmer's job harder, so the farmer gets one more shell (wolves + 3, was + 2). Pure guessing with 1 wolf among 12 sheep now works 4 in 12 times, was 3 in 12. Still needs a real playtest.
 
-## Stage 2: Clear goals (two answers needed first)
-Feedback: the user did not understand what "eat chickens" means, and asked for a goal so pigs can win if never caught before doing it.
-- [ ] Goal on screen ("Eat 3 chickens: 1/3"), "Hold F to eat" when close enough, short practice before a player's first round.
-- [ ] Playable pigs for extra players (needs 3+): dig up 3 hidden truffles without being shot. A pig that does so wins alongside whoever else wins. Digging looks suspicious, so it can bait the farmer into wasting shells.
-- Ask the user: did they mean a new pig role, or the wolves? Should extra players choose pig or spectator (suggested), or always be pigs?
+## Stage 2: Clear goals (built and tested locally 2026-12-31)
+Feedback: the user did not understand what "eat chickens" means, and asked for a goal so a pig can win if never caught. They later said "I meant the wolves", so there is no pig role; this stage makes the wolf's goal clear.
+- [x] Goal always on screen ("Eat 3 chickens: 1/3", "Catch the wolf: 0/1").
+- [x] "Hold F to eat" with a progress ring when a chicken is close enough, sent only to that wolf.
+- [x] Role card explains that you are a wolf dressed as a sheep. 8 seconds to read it before the round starts (no clock, shots or eating).
+- [x] Practice alone (about a minute): walk, sleep, wake up, eat. From the first screen or the lobby.
 
 ## Stage 3: Sound
 - [ ] Birds, wind, quiet animal noises, soft music that gets tense in the last 30 seconds, volume slider and mute.
@@ -29,5 +30,5 @@ Feedback: the user did not understand what "eat chickens" means, and asked for a
 
 ## Stage 4: Phones (last, because the buttons depend on the final actions)
 - [ ] Same link, played sideways, no install.
-- [ ] Wolf and pig: thumb joystick plus Sleep, Run and Eat/Dig buttons.
+- [ ] Wolf: thumb joystick plus Sleep, Run and Eat buttons.
 - [ ] Farmer: drag to aim, separate Shoot button so a finger does not cover the target.

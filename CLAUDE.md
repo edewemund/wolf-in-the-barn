@@ -16,6 +16,8 @@
 - Movement: `steer()` in `game.js` is the only function that moves an animal, for players and bots alike (speed limits, gradual starts/stops, smooth turning, a slow natural weave, easing off near the fence). `stepWolf` and `stepBot` only choose a heading and a speed. Never move a sheep any other way, or the wolf becomes visible again.
 - Bells: quiet -> `warn` (2 s, in every snapshot, bots ignore it) -> `bell`. Bots start and stop a bell action at slightly different times (`CFG.react`, `CFG.resume`).
 - Wolf key buttons: `#keys` in `index.html`; `renderKeys()` sets `data-state` (`ready`/`lit`/`off`) from `CUES` in `client.js`. Buttons and keyboard meet in `wants()`, so touch controls can reuse them.
+- `new Game(players, { ready, practice })`: `ready` = seconds to read the role card; `practice` = one wolf alone, steps in `stepPractice()`. A practice game belongs to the connection (`ws.practice`), not to a room.
+- `snap.me` (`near`, `eat`) is private to that wolf. Never send it to anyone else.
 - `server.js`: static file server for `public/` + WebSocket rooms (4-letter codes, max 10 players). One `setInterval` loop per active room at `CFG.tickRate` (20 Hz).
 - `public/client.js`: lobby UI, input, rendering, interpolation, sounds. Draws whatever snapshots say; makes no game decisions.
 - `test/sim-test.js`: headless rule tests for `game.js`.
@@ -35,6 +37,7 @@
 ## 5. Feature Status
 - Implemented and verified (unit tests + two-tab browser test, 2026-12-16): rooms/lobby/join by code; host picks 1-3 wolves; farmer rotates each round; extra players spectate and see wolves; bot AI (graze, wander); bells (freeze, lie down, trough, scatter) with random bot reaction delay; wolf move/run/lie/eat; farmer shooting with shells and cooldown; win by catching all wolves / eating chickens / out of shells / timer; farmer cursor shown to others; disconnect handling; end screen with wolf reveal.
 - Stage 1 of `PLAN.md` (shared movement, natural wandering, bell warnings, key buttons, one more shell): implemented and verified with tests and a two-tab round, 2026-12-30. Committed locally; not live until pushed.
+- Stage 2 (goal pill, role cards, `ready` time, eat hint, solo practice): implemented and tested 2026-12-31. No pig role: the user meant the wolves.
 - Implemented but not yet verified by a real multi-person playtest: game balance (timings, speeds, shells, chicken goal). Multi-wolf rounds and mid-round joining pass automated tests (2026-12-30).
 - Planned: Stages 2-4 of `PLAN.md` (clear goals, sound, phones), playtest-driven tuning, emotes, better art, then possible Godot 3D version (Stages 3-7 of the plan).
 

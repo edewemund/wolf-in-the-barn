@@ -8,12 +8,12 @@ const KINDS = ['sheep', 'pig', 'chicken'];
 const F = { moving: 1, lying: 2, dead: 4, wolf: 8, struggle: 16, running: 32 };
 
 const $ = id => document.getElementById(id);
-const cv = $('c'), ctx = cv.getContext('2d');
+const cv = $('c'); let ctx = cv.getContext('2d');
 
 // ---------- state ----------
 const S = {
   ws: null, me: null, code: null, lobby: null, screen: 'home',
-  role: null, you: null, pack: [], playing: false, over: null,
+  role: null, practice: false, start: null, you: null, pack: [], playing: false, over: null,
   ents: new Map(), snap: null, cur: null,
   mouse: { x: W / 2, y: H / 2, in: false }, lastCur: 0,
   keys: {}, held: {}, sentIn: '', warnLeft: 0, parts: [], pops: [], shake: 0, flash: 0,
@@ -123,6 +123,7 @@ function onMsg(m) {
   else if (m.t === 's') applySnap(m);
   else if (m.t === 'ev') m.list.forEach(onEvent);
   else if (m.t === 'over') endRound(m);
+  else if (m.t === 'practiceEnd') endPractice(m.done);
 }
 
 // ---------- screens ----------
@@ -131,10 +132,13 @@ function show(name) {
   for (const id of ['home', 'lobby', 'card', 'over']) $(id).hidden = id !== name;
   const inGame = name === 'game' || name === 'card' || name === 'over';
   $('hud').hidden = !inGame;
+  $('coach').hidden = !(S.practice && name === 'game');
   $('hint').hidden = name !== 'game' || S.role === 'wolf'; // the wolf has key buttons instead
   const keys = inGame && S.role === 'wolf';
   $('keys').hidden = !keys;
   document.body.classList.toggle('with-keys', keys);
+  $('eatenPill').hidden = S.role === 'wolf'; // it is already in the wolf's goal
+  $('stats').hidden = S.practice; // no clock, shells or score while practising
 }
 
 function renderLobby() {
@@ -160,20 +164,27 @@ function renderLobby() {
 
 // ---------- round flow ----------
 function startRound(m) {
-  S.role = m.role; S.you = m.you; S.pack = m.pack || []; S.over = null; S.playing = true;
+  S.role = m.role; S.practice = !!m.practice; S.start = m; S.you = m.you; S.pack = m.pack || []; S.over = null; S.playing = true;
   S.ents.clear(); S.parts = []; S.pops = []; S.snap = null; S.cur = null; S.shellsMax = 0; S.warnLeft = 0; S.held = {};
   renderKeys();
   const tag = $('roleTag');
   tag.className = 'pill ' + m.role;
-  tag.textContent = m.role === 'farmer' ? 'You are the farmer' : m.role === 'wolf' ? 'You are a wolf' : 'Spectating';
+  renderGoal();
+  if (S.practice) return show('game');
   const mates = S.pack.filter(p => p.id !== S.you).map(p => p.name);
-  const text = {
-    farmer: `There ${m.need > 3 ? 'are wolves' : 'is a wolf'} hiding as a sheep. Watch for anyone moving strangely and click to shoot. You have ${m.shells} shells. Shoot an innocent animal and you waste one.`,
-    wolf: `Your sheep has a yellow ring that only you can see. You get a 2-second warning before every bell, then copy what the animals do. The buttons below light up to help. Hold F next to a chicken to eat it. Eat ${m.need} chickens or survive until morning.${mates.length ? ' Your pack: ' + mates.join(', ') + '.' : ''}`,
-    spectator: `${m.farmer} is the farmer. You can see the wolves (red rings). The farmer can't. Enjoy the show.`,
+  $('cardTitle').textContent = { farmer: 'You are the farmer', wolf: 'You are a wolf in disguise', spectator: 'You are watching' }[m.role];
+  $('cardText').textContent = {
+    farmer: m.wolves > 1 ? `${m.wolves} of these sheep are really wolves. They want to eat your chickens.` : 'One of these sheep is really a wolf. It wants to eat your chickens.',
+    wolf: `You look like a sheep, and only you can see your yellow ring.${mates.length ? ' Your pack: ' + mates.join(', ') + '.' : ''}`,
+    spectator: `${m.farmer} is the farmer. Red rings show you the wolves. The farmer can't see them.`,
   }[m.role];
-  $('cardTitle').textContent = { farmer: 'You are the farmer', wolf: 'You are the wolf', spectator: 'You are watching' }[m.role];
-  $('cardText').textContent = text;
+  const list = {
+    farmer: ['Look for a sheep that moves oddly or answers the bell too early or too late.', `Click to shoot. You have ${m.shells} shells.`, 'A chicken that shakes is being eaten!', 'If you run out of time or shells, the wolves win.'],
+    wolf: [`Win by eating ${m.need} chickens${mates.length ? ' together' : ''}. Stand next to one and hold F.`, 'Or stay hidden until the time runs out.', 'When the bell rings, do what the other animals do.'],
+    spectator: [],
+  }[m.role];
+  $('cardList').replaceChildren(...list.map(t => Object.assign(document.createElement('li'), { textContent: t })));
+  drawCardPic(m.role);
   $('hint').textContent = {
     farmer: 'Click to shoot  ·  watch for odd movement  ·  listen for chickens',
     wolf: '',
@@ -182,7 +193,39 @@ function startRound(m) {
   cv.classList.toggle('aim', m.role === 'farmer');
   show('card');
   clearTimeout(S.cardTimer);
-  S.cardTimer = setTimeout(() => { if (S.screen === 'card') show('game'); }, 6000);
+  S.cardTimer = setTimeout(() => { if (S.screen === 'card') show('game'); }, 8000); // same as the server's readySec
+}
+
+// The pill at the top left always says what you are trying to do.
+function renderGoal() {
+  const m = S.start; if (!m) return;
+  const caught = [...S.ents.values()].filter(e => (e.f & F.wolf) && (e.f & F.dead)).length;
+  const me = S.ents.get(S.you), eaten = S.snap ? S.snap.eaten : 0;
+  let text = 'Watching';
+  if (S.practice) text = 'Practice';
+  else if (m.role === 'farmer') text = `Catch the ${m.wolves > 1 ? 'wolves' : 'wolf'}: ${caught}/${m.wolves}`;
+  else if (m.role === 'wolf') text = me && (me.f & F.dead) ? 'Caught! Now you\'re watching' : `Eat ${m.need} chickens: ${eaten}/${m.need}`;
+  if ($('roleTag').textContent !== text) $('roleTag').textContent = text;
+}
+
+// ---------- practice ----------
+const COACH = {
+  walk: 'This sheep with the yellow ring is you, a wolf in disguise. Walk around with W A S D.',
+  sleep: 'The farmer watches who misses the bell. Wait until it rings, then press SPACE to sleep.',
+  wake: 'Nice. Stay asleep until the others get up, then press SPACE to wake up.',
+  eat: 'Now what you came for. Walk up to a chicken, stand still and hold F until it\'s gone.',
+  done: 'That\'s all there is to it. In a real round a farmer is watching, so blend in!',
+};
+function endPractice(done) {
+  if (!S.practice) return;
+  S.playing = false; S.practice = false; S.role = null; S.keys = {}; S.held = {};
+  if (done) try { localStorage.setItem('witb-practised', '1'); } catch {}
+  show(S.code ? 'lobby' : 'home');
+  practiceButtons();
+}
+function practiceButtons() {
+  let done = false; try { done = !!localStorage.getItem('witb-practised'); } catch {}
+  $('practiceLobby').textContent = done ? 'Practise again' : 'New here? Practise first (1 minute)';
 }
 
 function endRound(m) {
@@ -220,11 +263,14 @@ function applySnap(m) {
     sh.dataset.v = m.shells + '/' + total;
     sh.innerHTML = Array.from({ length: total }, (_, i) => `<i class="${i < m.shells ? '' : 'used'}"></i>`).join('') + ' shells';
   }
+  if (S.practice && COACH[m.step] !== $('coachText').textContent) $('coachText').textContent = COACH[m.step];
+  renderGoal();
   const b = $('bell');
-  b.hidden = !m.bell && !m.warn;
-  b.classList.toggle('warn', !!m.warn);
+  b.hidden = !m.bell && !m.warn && !m.ready;
+  b.classList.toggle('warn', !!m.warn || !!m.ready);
   if (m.warn) b.textContent = `${m.warn.label} in ${m.warn.left}...`;
   else if (m.bell) b.textContent = `${m.bell.label}! ${m.bell.left}`;
+  else if (m.ready) b.textContent = `Starts in ${m.ready}`;
   const left = m.warn ? m.warn.left : 0;
   if (left && left !== S.warnLeft) sfx.warn(left);
   S.warnLeft = left;
@@ -266,6 +312,7 @@ function renderKeys() {
   for (const n of cue.off || []) state[n] = 'off';
   // Asleep: stay down through the Sleep bell, otherwise it is time to get up.
   if (asleep) state.sleep = now && now.type === 'lie' ? '' : 'lit';
+  if (S.snap?.me?.near && !dead) state.eat = 'lit';
   $('sleepText').textContent = asleep ? 'Wake up' : 'Sleep';
   const w = wants();
   for (const el of document.querySelectorAll('#keys [data-cue]')) {
@@ -361,6 +408,9 @@ $('again').onclick = () => { audio(); send({ t: 'start' }); };
 $('wolves').onchange = () => send({ t: 'settings', wolves: +$('wolves').value });
 $('toLobby').onclick = () => show('lobby');
 $('cardGo').onclick = () => show('game');
+$('practiceHome').onclick = $('practiceLobby').onclick = () => go({ t: 'practice' });
+$('coachQuit').onclick = () => send({ t: 'practiceQuit' });
+practiceButtons();
 
 // ---------- demo animals for the menu background ----------
 const demo = [];
@@ -482,6 +532,39 @@ function drawMarks() {
   }
 }
 
+// "Hold F to eat" with a progress ring, drawn only on that wolf's own screen.
+function drawEatHint() {
+  const h = S.role === 'wolf' && S.snap?.me, e = S.ents.get(S.you);
+  if (!h || !e || !h.near) return;
+  if (h.eat > 0) {
+    ctx.strokeStyle = '#b3261e'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(e.x, e.y, 25, -Math.PI / 2, -Math.PI / 2 + h.eat * Math.PI * 2); ctx.stroke(); ctx.lineCap = 'butt';
+  }
+  const text = h.eat > 0 ? 'Keep holding...' : 'Hold F to eat';
+  ctx.font = '800 14px Nunito, sans-serif'; ctx.textAlign = 'center';
+  const w = ctx.measureText(text).width + 18, x = Math.max(w / 2 + 34, Math.min(W - w / 2 - 34, e.x)), y = e.y > 90 ? e.y - 44 : e.y + 44;
+  ctx.fillStyle = '#2b1d14'; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 12, w, 24, 8); ctx.fill();
+  ctx.fillStyle = '#ffd23f'; ctx.fillText(text, x, y + 5);
+}
+
+// Little picture on the role card: a wolf + a sheep costume = you.
+function drawCardPic(role) {
+  const c = $('cardPic'), g = c.getContext('2d');
+  c.hidden = role !== 'wolf';
+  if (c.hidden) return;
+  g.clearRect(0, 0, c.width, c.height);
+  const main = ctx; ctx = g; // borrow the animal drawing code for this small canvas
+  const at = (x, fn) => { g.save(); g.translate(x, 72); g.scale(3.2, 3.2); fn(); g.restore(); };
+  g.font = '92px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#4a4f5c'; g.fillText('\u{1F43A}', 110, 78); // wolf face
+  at(410, () => {
+    g.strokeStyle = '#ffd23f'; g.lineWidth = 2.5; g.setLineDash([5, 4]); g.beginPath(); g.arc(0, 0, 20, 0, 7); g.stroke(); g.setLineDash([]);
+    drawSheep({ f: 0, phase: 0 });
+  });
+  g.fillStyle = '#b3261e'; g.beginPath(); g.moveTo(222, 64); g.lineTo(270, 64); g.lineTo(270, 48); g.lineTo(304, 73); g.lineTo(270, 98); g.lineTo(270, 82); g.lineTo(222, 82); g.fill();
+  ctx = main;
+}
+
 function crosshair(x, y, remote) {
   ctx.save();
   ctx.globalAlpha = remote ? .65 : 1;
@@ -515,7 +598,7 @@ function frame(now) {
   // dead bodies first, then living animals sorted by y so lower ones overlap upper ones
   list.sort((a, b) => ((b.f & F.dead) - (a.f & F.dead)) || a.y - b.y);
   for (const e of list) drawAnimal(e);
-  if (inRound) drawMarks();
+  if (inRound) { drawMarks(); drawEatHint(); }
 
   for (const p of S.parts) {
     p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .96; p.vy = p.vy * .96 + (p.kind === 'feather' ? 25 * dt : 0);

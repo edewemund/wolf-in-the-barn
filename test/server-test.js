@@ -89,6 +89,26 @@ const wolfCount = p => p.last('s').a.filter(a => a[5] & F.wolf).length;
       close(r);
     });
 
+    await test('practice works alone and in a lobby, and a real round takes over', async () => {
+      const solo = await player();
+      solo.send({ t: 'practice' });
+      const st = await solo.wait('start');
+      assert.ok(st.practice && st.role === 'wolf');
+      assert.strictEqual((await solo.wait('s')).step, 'walk');
+      solo.send({ t: 'practiceQuit' });
+      assert.strictEqual((await solo.wait('practiceEnd')).done, false);
+      solo.send({ t: 'create', name: 'A' });
+      const { code } = await solo.wait('joined');
+      const b = await player(); b.send({ t: 'join', name: 'B', code }); await b.wait('joined');
+      b.log.length = 0; b.send({ t: 'practice' }); await b.wait('s');
+      solo.send({ t: 'start' });
+      await b.wait('practiceEnd');
+      await sleep(200);
+      assert.ok(!b.last('start').practice, 'the real round should replace the practice');
+      assert.ok(!('step' in b.last('s')));
+      solo.ws.close(); b.ws.close();
+    });
+
     await test('files outside public/ are not served', async () => {
       assert.notStrictEqual(await get('/..%2fserver.js'), 200);
     });
