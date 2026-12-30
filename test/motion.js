@@ -42,7 +42,9 @@ function compare({ Game, CFG }, rounds, seconds, print) {
         if (p) {
           now.v = Math.hypot(a.x - p.x, a.y - p.y) / dt;
           if (alone && p.alone) {
-            if (p.ready) m.accel.push(Math.abs(now.v - p.v) / dt);
+            // only real starts and stops, however rare they are; steady walking and standing don't count
+            const change = Math.abs(now.v - p.v) / dt;
+            if (p.ready && change > 40) m.accel.push(change);
             now.ready = true;
             if (now.v > 4) {
               m.speed.push(now.v); m.turn.push(Math.abs(wrap(a.dir - p.dir)) / dt);

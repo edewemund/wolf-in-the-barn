@@ -19,11 +19,12 @@
 - Touch: `body.touch` switches on with a finger and off with a key or mouse click (`setTouch()`). The joystick sends `a` (an angle) in the `in` message; the farmer drags the crosshair relatively and fires with `#shoot`.
 - `new Game(players, { ready, practice })`: `ready` = seconds to read the role card; `practice` = one wolf alone, steps in `stepPractice()`. A practice game belongs to the connection (`ws.practice`), not to a room.
 - `snap.me` (`near`, `eat`) is private to that wolf. Never send it to anyone else.
-- `server.js`: static file server for `public/` + WebSocket rooms (4-letter codes, max 10 players). One `setInterval` loop per active room at `CFG.tickRate` (20 Hz).
+- `server.js`: static file server for `public/` + WebSocket rooms (4-letter codes, max 10 players). One loop per active room (`everyTick()`, 20 steps per real second; plain 50 ms timers run slow on Windows). Client messages are never trusted: check types before using a value, or one bad message can crash every room.
 - `public/client.js`: lobby UI, input, rendering, interpolation, sounds. Draws whatever snapshots say; makes no game decisions.
 - `public/audio.js`: `window.Sound`, all music, ambience and effects, generated with Web Audio (no files; see `docs/CREDITS.md`). Animal noises are random per browser and must stay unrelated to who the wolf is. `Sound.probe()` reports the output level for tests.
 - `test/sim-test.js`: headless rule tests for `game.js`.
 - `test/motion.js`: measures player and bot walking side by side. `node test/motion.js [other-game.js]` prints the table; `sim-test.js` fails if they drift apart.
+- `test/balance.js`: plays scripted wolves against scripted farmers and prints win rates. Run it after changing any number in `CFG`.
 - `test/server-test.js`: starts the real server on port 3987 and tests it over HTTP/WebSocket (multi-wolf, mid-round join, farmer quitting, hostile input).
 - Data flow: client sends inputs (`in`, `lie`, `cur`, `shoot`) -> server simulates -> server sends a per-player `s` snapshot every tick plus `ev` events (`bell`, `shot`, `eat`) and `over`.
 - Anti-cheat rule: `snapshot(pid)` filters hidden info per role. The farmer's snapshot never contains which living sheep is a wolf. A test swaps the wolf to another sheep and checks the farmer's data stays identical, and that no new fields appear (no speed, inputs or `wantLie`). Keep it that way for any new feature.
@@ -37,7 +38,7 @@
 - From the parent folder, `.claude/launch.json` entry `wolf-server` starts it for the Claude browser preview.
 
 ## 5. Feature Status
-- Implemented and verified (unit tests + two-tab browser test, 2026-12-16): rooms/lobby/join by code; host picks 1-3 wolves; farmer rotates each round; extra players spectate and see wolves; bot AI (graze, wander); bells (freeze, lie down, trough, scatter) with random bot reaction delay; wolf move/run/lie/eat; farmer shooting with shells and cooldown; win by catching all wolves / eating chickens / out of shells / timer; farmer cursor shown to others; disconnect handling; end screen with wolf reveal.
+- Implemented and verified (unit tests + two-tab browser test, 2026-12-16): rooms/lobby/join by code; host picks 1-3 wolves; farmer rotates each round; extra players spectate and see wolves; bot AI (graze, wander); bells (freeze, lie down, trough, scatter) with random bot reaction delay; wolf move/run/lie/eat; farmer shooting with shells and cooldown; farmer wins by catching all wolves or when time runs out, wolves by eating enough chickens or when shells run out; farmer cursor shown to others; disconnect handling; end screen with wolf reveal.
 - Stage 1 of `PLAN.md` (shared movement, natural wandering, bell warnings, key buttons, one more shell): implemented and verified with tests and a two-tab round, 2026-12-30. Committed locally; not live until pushed.
 - Stage 2 (goal pill, role cards, `ready` time, eat hint, solo practice): implemented and tested 2026-12-31. No pig role: the user meant the wolves.
 - Stage 3 (ambience, music, volume, mute): implemented 2026-12-31. Signal levels tested; nobody has judged it by ear yet.
@@ -63,6 +64,8 @@
 - Authoritative server with per-role snapshots, so nobody can find the wolf by reading network data.
 - Wolf eating is sticky to the first chicken targeted (prevents progress resets when chickens cluster).
 - 2026-12-30: The trough bell is a run (bots gallop, then walk the last bit) because walking could not reach it in 9 s and players had no matching speed.
+- 2026-12-31: When time runs out the farmer wins (`CFG.dawnWinner`), because in simulations a wolf that just hid won 80-90% of rounds. Default chosen while the user was asleep; they have not confirmed it yet.
+- 2026-12-31: No game skills installed. Read three from gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0) and only borrowed ideas; their code targets other engines.
 - 2026-12-30: Shells went from wolves + 2 to wolves + 3, because wolves now hide much better.
 - No eat-progress bar: the shaking chicken is the intended tell for the farmer.
 

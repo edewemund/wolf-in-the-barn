@@ -181,8 +181,8 @@ function startRound(m) {
     spectator: `${m.farmer} is the farmer. Red rings show you the wolves. The farmer can't see them.`,
   }[m.role];
   const list = {
-    farmer: ['Look for a sheep that moves oddly or answers the bell too early or too late.', `${S.touch ? 'Drag anywhere to aim, then tap Shoot' : 'Click to shoot'}. You have ${m.shells} shells.`, 'A chicken that shakes is being eaten!', 'If you run out of time or shells, the wolves win.'],
-    wolf: [`Win by eating ${m.need} chickens${mates.length ? ' together' : ''}. Stand next to one and hold ${S.touch ? 'Eat' : 'F'}.`, 'Or stay hidden until the time runs out.', 'When the bell rings, do what the other animals do.'],
+    farmer: ['Look for a sheep that moves oddly or answers the bell too early or too late.', `${S.touch ? 'Drag anywhere to aim, then tap Shoot' : 'Click to shoot'}. You have ${m.shells} shells.`, 'A chicken that shakes is being eaten! Look who stands next to it.', 'You win if time runs out. The wolves win if you run out of shells.'],
+    wolf: [`Win by eating ${m.need} chickens${mates.length ? ' together' : ''}. Stand next to one and hold ${S.touch ? 'Eat' : 'F'}.`, 'Do it before the time runs out, without getting shot.', 'When the bell rings, do what the other animals do.'],
     spectator: [],
   }[m.role];
   $('cardList').replaceChildren(...list.map(t => Object.assign(document.createElement('li'), { textContent: t })));

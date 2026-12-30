@@ -94,10 +94,10 @@ test('wolf eats chickens and wins the feast', () => {
   assert.strictEqual(g.over.winner, 'wolves');
 });
 
-test('timer runs out: wolves survive', () => {
+test('timer runs out: hungry wolves lose', () => {
   const g = new Game(players());
   g.left = 0.04; g.step(0.05);
-  assert.strictEqual(g.over.winner, 'wolves');
+  assert.strictEqual(g.over.winner, 'farmer');
 });
 
 test('farmer leaving ends the round', () => {
@@ -225,9 +225,9 @@ test('only the wolf itself is told it can eat', () => {
   const g = new Game(players()); g.nextBell = 999;
   const w = g.animals.find(a => a.owner === 2), c = g.animals.find(a => a.kind === 'chicken');
   g.input(2, { t: 'in', eat: true });
-  for (let i = 0; i < 15; i++) { w.x = c.x - 15; w.y = c.y; g.step(0.05); }
+  for (let i = 0; i < 9; i++) { w.x = c.x - 15; w.y = c.y; g.step(0.05); }
   const me = g.snapshot(2).me;
-  assert.ok(me.near && me.eat > 0 && me.eat < 1);
+  assert.ok(me.near && me.eat > 0 && me.eat < 1, JSON.stringify(me));
   for (const pid of [1, 3]) assert.ok(!('me' in g.snapshot(pid)));
 });
 

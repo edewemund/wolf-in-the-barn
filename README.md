@@ -25,8 +25,8 @@ Open http://localhost:3000, create a room and share the 4-letter code. Friends o
 
 | Role | Controls | Wins by |
 | --- | --- | --- |
-| Wolf | WASD or arrows to move, Shift to run, Space to sleep and wake up, hold F by a chicken to eat it | Eating enough chickens, or lasting until time or shells run out |
-| Farmer | Move the mouse to aim, click to shoot | Finding every wolf |
+| Wolf | WASD or arrows to move, Shift to run, Space to sleep and wake up, hold F by a chicken to eat it | Eating enough chickens before time runs out, or the farmer running out of shells |
+| Farmer | Move the mouse to aim, click to shoot | Finding every wolf, or keeping the chickens safe until time runs out |
 
 It also works on a phone held sideways: a joystick and buttons for the wolf, drag to aim and a Shoot button for the farmer.
 
@@ -46,7 +46,7 @@ The farmer changes every round, and the host picks 1 to 3 wolves.
 | `server.js` | Web server, rooms and messages |
 | `public/audio.js` | Music and sounds, all generated in code (see [credits](docs/CREDITS.md)) |
 | `public/` | The game screen, controls and sound |
-| `test/` | Automated tests |
+| `test/` | Automated tests, plus `balance.js`, which simulates rounds to check both sides can win |
 
 Run the tests with `npm test`.
 

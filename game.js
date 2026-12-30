@@ -11,7 +11,11 @@ const CFG = {
   warnSec: 2,                   // everyone is told which bell is coming this long before it rings
   react: [0.15, 0.9],           // how late bots react to the bell (seconds)
   resume: [0.1, 1.3],           // how late bots go back to normal after it (seconds)
-  eatSec: 1.6, eatRange: 28,
+  eatSec: 0.8, eatRange: 28,
+  goal: [0, 3, 5, 6],           // chickens to eat with 1, 2 or 3 wolves
+  dawnWinner: 'farmer',         // who wins when time runs out (was 'wolves', but then just hiding won 80-90% of rounds)
+  yardPull: 0.35,               // how often a sheep or pig strolls to the chicken yard (gives wolves cover)
+  roam: 0.3,                    // how often it crosses to a random far spot (keeps the field from emptying)
   shotCooldown: 0.9,
   extraShells: 3,               // shells = wolves + extraShells
   counts: { sheep: 12, pig: 5, chicken: 7 },
@@ -108,7 +112,7 @@ class Game {
     }
     const wolves = this.wolfAnimals().length;
     this.shells = wolves + CFG.extraShells;
-    this.need = 1 + wolves * 2; // chickens the wolves must eat to win
+    this.need = CFG.goal[wolves]; // chickens the wolves must eat to win
     if (this.practice) {
       this.need = 1;
       this.nextBell = Infinity; // the lesson rings its own bell
@@ -182,7 +186,7 @@ class Game {
     p.role = 'spectator';
     if (a && a.alive) {
       delete p.animal; // it really is just a sheep now
-      this.need = Math.max(this.eaten + 1, 1 + this.wolfTotal() * 2); // fewer wolves, smaller goal
+      this.need = Math.max(this.eaten + 1, CFG.goal[this.wolfTotal()]); // fewer wolves, smaller goal
     }
     if (this.wolfAnimals().filter(a => a.alive).length === 0 && !this.over)
       this.end('farmer', 'All the wolves left.');
@@ -209,7 +213,7 @@ class Game {
     if (this.practice) this.stepPractice(dt);
     else this.left -= dt;
     this.cool = Math.max(0, this.cool - dt);
-    if (this.left <= 0) { this.left = 0; return this.end('wolves', 'The wolves survived until morning.'); }
+    if (this.left <= 0) { this.left = 0; return this.end(CFG.dawnWinner, CFG.dawnWinner === 'farmer' ? 'Morning came and the wolves were still hungry.' : 'The wolves survived until morning.'); }
 
     // Bells: quiet -> warning (nobody reacts yet) -> bell -> quiet
     if (this.bell) {
@@ -393,7 +397,8 @@ class Game {
   wander(a) {
     const hen = a.kind === 'chicken', c = CFG.chickenArea;
     const box = hen ? [c.x, c.y, c.x + c.w, c.y + c.h] : [EDGE + 12, CFG.trough.y + CFG.trough.h + 20, CFG.W - EDGE - 12, CFG.H - EDGE - 12];
-    let spot = null;
+    const r = hen ? 1 : Math.random();
+    let spot = r < CFG.yardPull ? randomSpot('chicken') : r < CFG.yardPull + CFG.roam ? randomSpot(a.kind) : null;
     for (let i = 0; i < 8 && !spot; i++) {
       const ang = a.dir + (Math.random() < 0.75 ? rand(-1.6, 1.6) : rand(-Math.PI, Math.PI));
       const far = hen ? rand(20, 80) : rand(40, 200);

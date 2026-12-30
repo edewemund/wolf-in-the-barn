@@ -15,7 +15,7 @@ To do:
 - [x] Bots look less robotic: curved paths, varied pauses.
 - [x] 2-second warning before every bell ("Sleep in 2... 1..."), with a sound, shown to everyone.
 - [x] Key buttons on screen (`SPACE Sleep`, `F Eat`, move, run). The right one lights up during the warning; Sleep becomes "Wake up" while lying down.
-- [x] Check the balance: better hiding makes the farmer's job harder, so the farmer gets one more shell (wolves + 3, was + 2). Pure guessing with 1 wolf among 12 sheep now works 4 in 12 times, was 3 in 12. Still needs a real playtest.
+- [x] Check the balance: better hiding makes the farmer's job harder, so the farmer gets one more shell (wolves + 3, was + 2). Pure guessing with 1 wolf among 12 sheep now works 4 in 12 times, was 3 in 12. Retuned after simulations, see below.
 
 ## Stage 2: Clear goals (built and tested locally 2026-12-31)
 Feedback: the user did not understand what "eat chickens" means, and asked for a goal so a pig can win if never caught. They later said "I meant the wolves", so there is no pig role; this stage makes the wolf's goal clear.
@@ -35,3 +35,25 @@ Feedback: the user did not understand what "eat chickens" means, and asked for a
 - [x] Wolf: thumb joystick (any direction) plus Eat, Sleep and Run buttons, in the empty strips beside the field.
 - [x] Farmer: drag anywhere to push the crosshair, separate Shoot button. Tapping the field never fires.
 - [ ] Try it on a real iPhone and a real Android phone.
+
+## Bug hunt and balance (2026-12-31)
+Bugs found and fixed, each with a test unless noted:
+- One strange message (for example a name that is an object) crashed the whole server. This is also in the live v0.1.
+- The game ran about 20% slow on Windows, because its timers are coarse. It now follows the real clock.
+- Players who lost their signal stayed in the room as ghosts. Now removed within about 20 seconds.
+- A wolf quitting left the wrong wolf count and too high a chicken goal.
+- Message floods are cut off at 100 per second per player.
+- In the browser (checked by hand-run scripts): double-clicking Create opened two connections; losing the connection as a round ended showed the wrong screen; a key held when practice ended was ignored next round.
+
+Balance, from thousands of scripted rounds (`node test/balance.js`). Scripts are not people, so this only finds broken settings:
+- Before: a wolf that never ate and just waited won 80-90% of rounds, and average farmers beat average wolves 95% of the time.
+- **Rule change:** when time runs out the farmer wins, unless the wolves ate enough. To undo it, set `dawnWinner` to `'wolves'` in `game.js` and change the role card texts.
+- Eating takes 0.8 s (was 1.6). Goals are 3, 5 and 6 chickens for 1, 2 and 3 wolves (was 3, 5, 7). Shells are wolves + 3. More sheep visit the chicken yard, which gives wolves cover.
+- After, farmer win rate when both sides are equally new / average / good: 1 wolf 55 / 62 / 92%, 2 wolves 33 / 60 / 95%, 3 wolves 22 / 37 / 95%. (60 rounds each, so give or take about 12 points.)
+- Weak spots: a very sharp farmer still wins nearly always, and three wolves are strong against new farmers.
+
+## Next, needs people
+- [ ] Play with real friends and adjust the numbers above.
+- [ ] Listen to the sound on real speakers.
+- [ ] Real phones.
+- [ ] Maybe: reconnect after a dropped connection.
