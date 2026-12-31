@@ -16,7 +16,7 @@ const S = {
   role: null, practice: false, start: null, you: null, pack: [], playing: false, over: null,
   ents: new Map(), snap: null, cur: null,
   mouse: { x: W / 2, y: H / 2, in: false }, lastCur: 0,
-  keys: {}, held: {}, stick: null, touch: false, sentIn: '', warnLeft: 0, parts: [], pops: [], shake: 0, flash: 0,
+  keys: {}, held: {}, stick: null, aim: null, touch: false, sentIn: '', warnLeft: 0, parts: [], pops: [], shake: 0, flash: 0,
 };
 
 // ---------- canvas sizing (sharp on high-DPI screens) ----------
@@ -137,6 +137,7 @@ function show(name) {
   document.body.classList.toggle('with-keys', keys);
   document.body.classList.toggle('in-game', inGame);
   $('shoot').hidden = !(name === 'game' && S.role === 'farmer');
+  $('stick').hidden = !keys && $('shoot').hidden;
   $('eatenPill').hidden = S.role === 'wolf'; // it is already in the wolf's goal
   $('stats').hidden = S.practice; // no clock, shells or score while practising
 }
@@ -181,7 +182,7 @@ function startRound(m) {
     spectator: `${m.farmer} is the farmer. Red rings show you the wolves. The farmer can't see them.`,
   }[m.role];
   const list = {
-    farmer: ['Look for a sheep that moves oddly or answers the bell too early or too late.', `${S.touch ? 'Drag anywhere to aim, then tap Shoot' : 'Click to shoot'}. You have ${m.shells} shells.`, 'A chicken that shakes is being eaten! Look who stands next to it.', 'You win if time runs out. The wolves win if you run out of shells.'],
+    farmer: ['Look for a sheep that moves oddly or answers the bell too early or too late.', `${S.touch ? 'Aim with the joystick or by dragging, then tap Shoot' : 'Click to shoot'}. You have ${m.shells} shells.`, 'A chicken that shakes is being eaten! Look who stands next to it.', 'You win if time runs out. The wolves win if you run out of shells.'],
     wolf: [`Win by eating ${m.need} chickens${mates.length ? ' together' : ''}. Stand next to one and hold ${S.touch ? 'Eat' : 'F'}.`, 'Do it before the time runs out, without getting shot.', 'When the bell rings, do what the other animals do.'],
     spectator: [],
   }[m.role];
@@ -331,7 +332,7 @@ function renderKeys() {
   if (S.snap?.me?.near && !dead) state.eat = 'lit';
   $('sleepText').textContent = asleep ? 'Wake up' : 'Sleep';
   const w = wants();
-  for (const el of document.querySelectorAll('#keys [data-cue]')) {
+  for (const el of document.querySelectorAll('[data-cue]')) {
     const s = dead ? '' : state[el.dataset.cue] || '';
     if (el.dataset.state !== s) el.dataset.state = s;
   }
@@ -424,7 +425,7 @@ addEventListener('pointerdown', e => { if (e.pointerType) setTouch(e.pointerType
 // Joystick: the base jumps to wherever the thumb lands, then only the direction counts.
 const stick = { id: null, x: 0, y: 0 };
 function dropStick() {
-  stick.id = null; S.stick = null;
+  stick.id = null; S.stick = S.aim = null;
   $('base').style.transform = $('knob').style.transform = '';
 }
 $('stick').addEventListener('pointerdown', e => {
@@ -441,6 +442,11 @@ $('stick').addEventListener('pointermove', e => {
   if (e.pointerId !== stick.id) return;
   const dx = e.clientX - stick.x, dy = e.clientY - stick.y, d = Math.hypot(dx, dy), k = Math.min(1, 34 / (d || 1));
   $('knob').style.transform = `translate(${dx * k}px,${dy * k}px)`;
+  if (S.role === 'farmer') { // the further you push, the faster the crosshair goes
+    const push = Math.min(1, Math.max(0, d - 6) / 28);
+    S.aim = push ? { x: dx / d * push, y: dy / d * push } : null;
+    return;
+  }
   S.stick = d < 10 ? null : Math.round(Math.atan2(dy, dx) * 10) / 10; // rounded, so tiny wobbles send nothing
   sendInput();
 });
@@ -448,11 +454,26 @@ for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('stick')
   if (e.pointerId === stick.id) { dropStick(); if (S.playing) sendInput(); }
 });
 
+// Farmer joystick, once per frame. Gentle pushes are extra slow for careful aiming.
+// Over any living animal the crosshair slows down, which makes it easier to stop on.
+// That is the same for every animal, so it says nothing about who the wolf is.
+const AIM_SPEED = 600, AIM_SLOW = 0.45, AIM_NEAR = 24;
+function stickAim(dt) {
+  if (!S.aim || !S.playing || S.role !== 'farmer' || S.screen !== 'game') return;
+  const m = S.mouse, push = Math.hypot(S.aim.x, S.aim.y);
+  let speed = AIM_SPEED * push; // times the direction below, so speed grows with push squared
+  for (const e of S.ents.values()) if (!(e.f & F.dead) && Math.hypot(e.x - m.x, e.y - m.y) < AIM_NEAR) { speed *= AIM_SLOW; break; }
+  m.x = Math.max(0, Math.min(W, m.x + S.aim.x * speed * dt));
+  m.y = Math.max(0, Math.min(H, m.y + S.aim.y * speed * dt));
+  m.in = true;
+  sendAim();
+}
+
 // Farmer: drag anywhere to push the crosshair around, like a laptop touchpad,
 // so the finger never covers the target. The Shoot button fires.
 const drag = { id: null, x: 0, y: 0 };
 addEventListener('pointerdown', e => {
-  if (e.pointerType !== 'touch' || drag.id !== null || S.role !== 'farmer' || S.screen !== 'game' || e.target.closest('button,input,.panel')) return;
+  if (e.pointerType !== 'touch' || drag.id !== null || S.role !== 'farmer' || S.screen !== 'game' || e.target.closest('button,input,.panel,#stick')) return;
   drag.id = e.pointerId; drag.x = e.clientX; drag.y = e.clientY; S.mouse.in = true;
 });
 addEventListener('pointermove', e => {
@@ -664,6 +685,7 @@ function crosshair(x, y, remote) {
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
+  stickAim(dt);
   const inRound = S.screen === 'game' || S.screen === 'card' || S.screen === 'over';
   const list = inRound ? [...S.ents.values()] : demo;
   if (!inRound) demoStep(dt);

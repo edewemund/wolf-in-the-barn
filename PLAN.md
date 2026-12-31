@@ -34,6 +34,8 @@ Feedback: the user did not understand what "eat chickens" means, and asked for a
 - [x] Same link, played sideways, no install. Held upright during a round, it asks you to turn the phone.
 - [x] Wolf: thumb joystick (any direction) plus Eat, Sleep and Run buttons, in the empty strips beside the field.
 - [x] Farmer: drag anywhere to push the crosshair, separate Shoot button. Tapping the field never fires.
+- [x] Farmer joystick (user's request, 2026-12-31): push further to aim faster. The crosshair slows down over any animal; dragging still works too.
+- [x] Lobby fits a sideways phone, so Start is visible without scrolling, even with 10 players.
 - [ ] Try it on a real iPhone and a real Android phone.
 
 ## Bug hunt and balance (2026-12-31)

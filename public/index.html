@@ -36,7 +36,6 @@
   <!-- Wolf controls. Real buttons, so they also work with a mouse or a finger.
        tabindex -1: every one has its own key already, and Space must not press a focused button. -->
   <div id="keys" hidden role="group" aria-label="Wolf controls">
-    <div id="stick" data-cue="move" aria-label="Joystick: drag to walk"><div id="base"><div id="knob"></div></div></div>
     <div class="moves" data-cue="move">
       <button tabindex="-1" data-act="u" aria-label="Move up">W</button>
       <button tabindex="-1" data-act="l" aria-label="Move left">A</button>
@@ -49,6 +48,8 @@
     <button tabindex="-1" data-act="eat" data-cue="eat"><kbd>F</kbd>Eat</button>
   </div>
 
+  <!-- phone joystick: walks the wolf, or aims for the farmer -->
+  <div id="stick" data-cue="move" aria-label="Joystick" hidden><div id="base"><div id="knob"></div></div></div>
   <button id="shoot" tabindex="-1" hidden>Shoot</button>
   <div id="turn" role="status"><div><div id="phone" aria-hidden="true"></div>Turn your phone sideways to play</div></div>
 
