@@ -54,7 +54,7 @@ Balance, from thousands of scripted rounds (`node test/balance.js`). Scripts are
 - After, farmer win rate when both sides are equally new / average / good: 1 wolf 55 / 62 / 92%, 2 wolves 33 / 60 / 95%, 3 wolves 22 / 37 / 95%. (60 rounds each, so give or take about 12 points.)
 - Weak spots: a very sharp farmer still wins nearly always, and three wolves are strong against new farmers.
 
-## Stage 5: Easy joining and fair teams (built 2026-12-31, not live yet)
+## Stage 5: Easy joining and fair teams (live since 2026-12-31)
 Feedback: six friends want to play, so joining must be easy. Nobody should have to sit out, the host should choose how many farmers and wolves, and three farmers against one wolf should get one shell each.
 - [x] Invite link with the room inside (`/KWPT`), share button, copy button, QR code. Friends only type a name.
 - [x] A lost connection keeps your place: 45 seconds in a round, 5 minutes in the room. Meanwhile a wolf's sheep behaves like any other sheep.

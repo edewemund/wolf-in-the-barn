@@ -46,7 +46,7 @@
 - Stage 2 (goal pill, role cards, `ready` time, eat hint, solo practice): implemented and tested 2026-12-31. No pig role: the user meant the wolves.
 - Stage 3 (ambience, music, volume, mute): implemented 2026-12-31. Signal levels tested; nobody has judged it by ear yet.
 - Stage 4 (phone layout, joystick, drag to aim): implemented 2026-12-31, tested with emulated touch only.
-- Stage 5 (invite links, QR code, reconnecting, several farmers, fair splits for 2-10 players): implemented 2026-12-31, tested with automated tests and six separate headless browsers, not on real phones. Not pushed yet. It replaces "host picks 1-3 wolves" and "extra players spectate" above; only people who join mid-round spectate now.
+- Stage 5 (invite links, QR code, reconnecting, several farmers, fair splits for 2-10 players): implemented 2026-12-31, tested with automated tests and six separate headless browsers, not on real phones. Live since 2026-12-31, checked there with a six-player round. It replaces "host picks 1-3 wolves" and "extra players spectate" above; only people who join mid-round spectate now.
 - Implemented but not yet verified by a real multi-person playtest: game balance (timings, speeds, shells, chicken goal). Multi-wolf rounds and mid-round joining pass automated tests (2026-12-30).
 - Planned: playtest-driven tuning, emotes, better art, then possible Godot 3D version (Stages 3-7 of the plan).
 
