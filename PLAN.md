@@ -54,6 +54,55 @@ Balance, from thousands of scripted rounds (`node test/balance.js`). Scripts are
 - After, farmer win rate when both sides are equally new / average / good: 1 wolf 55 / 62 / 92%, 2 wolves 33 / 60 / 95%, 3 wolves 22 / 37 / 95%. (60 rounds each, so give or take about 12 points.)
 - Weak spots: a very sharp farmer still wins nearly always, and three wolves are strong against new farmers.
 
+## Stage 5: Easy joining and fair teams (built 2026-12-31, not live yet)
+Feedback: six friends want to play, so joining must be easy. Nobody should have to sit out, the host should choose how many farmers and wolves, and three farmers against one wolf should get one shell each.
+- [x] Invite link with the room inside (`/KWPT`), share button, copy button, QR code. Friends only type a name.
+- [x] A lost connection keeps your place: 45 seconds in a round, 5 minutes in the room. Meanwhile a wolf's sheep behaves like any other sheep.
+- [x] Lobby shows who is reconnecting, practising or farming next, and what the chosen teams mean.
+- [x] Teams: several farmers, each with their own shells. Everybody plays, turns are shared out evenly.
+- [x] Shells and chicken goals for every split come from simulated rounds (`SPLITS` in `game.js`). 1 farmer v 5 wolves is left out, because the farmer cannot win it.
+- [x] Balance switch: one chicken fewer or more.
+- [x] Picture and text when the link is pasted in a chat.
+- [ ] Try the share button and coming back from WhatsApp on real phones.
+
+This replaced the older numbers above (shells = wolves + 3, goals 3, 5, 6).
+
+Simulated farmer wins, new / average / good players on both sides (100 rounds each, give or take 10 points):
+
+| Farmers v wolves (* suggested) | Shells each | Chickens | New | Average | Good |
+| --- | --- | --- | --- | --- | --- |
+| 1 v 1 \* | 4 | 3 | 51% | 58% | 91% |
+| 1 v 2 \* | 5 | 5 | 35% | 62% | 96% |
+| 2 v 1 | 1 | 3 | 26% | 45% | 92% |
+| 1 v 3 | 4 | 7 | 17% | 45% | 94% |
+| 2 v 2 \* | 3 | 4 | 37% | 51% | 100% |
+| 3 v 1 | 1 | 3 | 28% | 55% | 98% |
+| 1 v 4 | 6 | 9 | 26% | 47% | 94% |
+| 2 v 3 \* | 3 | 6 | 41% | 58% | 98% |
+| 3 v 2 | 2 | 4 | 49% | 51% | 100% |
+| 4 v 1 | 1 | 3 | 41% | 58% | 100% |
+| 2 v 4 \* | 4 | 7 | 35% | 47% | 100% |
+| 3 v 3 | 2 | 6 | 28% | 59% | 100% |
+| 4 v 2 | 1 | 5 | 14% | 46% | 100% |
+| 5 v 1 | 1 | 3 | 49% | 65% | 99% |
+| 2 v 5 | 4 | 10 | 21% | 68% | 100% |
+| 3 v 4 \* | 2 | 8 | 14% | 57% | 98% |
+| 4 v 3 | 2 | 5 | 42% | 60% | 100% |
+| 5 v 2 | 1 | 5 | 23% | 52% | 100% |
+| 3 v 5 \* | 3 | 8 | 25% | 64% | 100% |
+| 4 v 4 | 2 | 7 | 36% | 67% | 100% |
+| 5 v 3 | 2 | 5 | 50% | 65% | 100% |
+| 3 v 6 | 3 | 11 | 27% | 75% | 100% |
+| 4 v 5 \* | 2 | 8 | 19% | 48% | 100% |
+| 5 v 4 | 2 | 6 | 39% | 61% | 100% |
+| 6 v 3 | 1 | 7 | 28% | 53% | 100% |
+| 3 v 7 | 3 | 12 | 12% | 49% | 92% |
+| 4 v 6 \* | 2 | 11 | 10% | 55% | 97% |
+| 5 v 5 | 2 | 7 | 23% | 39% | 100% |
+| 6 v 4 | 2 | 5 | 29% | 43% | 100% |
+
+Good farmers still beat good wolves nearly always, whatever the teams. Scripted farmers don't talk to each other, real ones will.
+
 ## Next, needs people
 - [ ] Play with real friends and adjust the numbers above.
 - [ ] Listen to the sound on real speakers.

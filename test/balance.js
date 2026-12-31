@@ -1,9 +1,14 @@
 // Plays many fast rounds with scripted wolves and farmers and prints who wins.
-//   node test/balance.js [wolves] [rounds] [extraShells] [eatSec] [roundSec]
-// The farmer script only gets the farmer's own snapshot, like a real player, and it
-// misses things, reacts late and aims badly depending on its level.
+//   node test/balance.js                 every team split in SPLITS (game.js)
+//   node test/balance.js 6               only the splits for 6 players
+//   node test/balance.js search 2 5      tries shells and goals for 2 farmers v 5 wolves
+// Add rounds=300 for steadier numbers (default 100; give or take about 10 points).
+// Each farmer script only gets that farmer's own snapshot, like a real player, and it
+// misses things, reacts late and aims badly depending on its level. Farmers don't talk to each other.
 // These are guesses about people, not people: use it to compare settings, not to prove fun.
-const { Game, CFG, F } = require('../game');
+const { Worker, isMainThread, parentPort } = require('worker_threads');
+const os = require('os');
+const { Game, F, SPLITS, splitsFor } = require('../game');
 const R = (a, b) => a + Math.random() * (b - a), chance = p => Math.random() < p;
 const gauss = s => s * Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(R(0, 6.283));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -68,13 +73,15 @@ function wolfBrain(g, pid, L) {
 }
 
 // ---------- farmer ----------
-function farmerBrain(g, L) {
+function farmerBrain(g, pid, L) {
   const sus = new Map(), shaking = new Map(), plans = [];
   let time = 0, bell = null, cleared = new Set();
   const add = (id, v) => { if (!cleared.has(id)) sus.set(id, (sus.get(id) || 0) + v); };
   return (dt, events) => {
     time += dt;
-    const s = g.snapshot(1), all = s.a.map(([id, k, x, y, dir, f]) => ({ id, k, x, y, f })).filter(a => !(a.f & F.dead));
+    const gun = g.guns.get(pid);
+    if (!gun.shells) return;
+    const s = g.snapshot(pid), all = s.a.map(([id, k, x, y, dir, f]) => ({ id, k, x, y, f })).filter(a => !(a.f & F.dead));
     const sheep = all.filter(a => a.k === 0), near = (p, r) => sheep.filter(q => dist(p, q) < r).sort((p1, p2) => dist(p, p1) - dist(p, p2));
     const blame = (list, v) => list.forEach((q, i) => add(q.id, (i ? 0.45 : 1) * v / (list.length > 1 ? 1.3 : 1)));
     for (const [id, v] of sus) sus.set(id, v * Math.pow(0.5, dt / 40));
@@ -101,45 +108,83 @@ function farmerBrain(g, L) {
       if (!s.bell) bell = null;
     }
     // shoot?
-    if (g.cool > 0 || g.ready > 0) return;
+    if (gun.cool > 0 || g.ready > 0) return;
     const top = sheep.map(q => ({ q, v: sus.get(q.id) || 0 })).sort((p, q) => q.v - p.v)[0];
     if (!top) return;
     const last = s.shells === 1 && s.left > 25, sure = last ? L.sure * 1.4 : L.sure;
     let target = top.v >= sure || (s.left < 15 && top.v > 0.2) ? top.q : null;
     if (!target && s.shells > 1 && chance(dt / L.nervous)) target = sheep[Math.floor(R(0, sheep.length))];
     if (!target) return;
-    const before = g.shells;
-    g.input(1, { t: 'shoot', x: target.x + gauss(L.aim), y: target.y + gauss(L.aim) });
-    if (g.shells < before) { sus.set(target.id, top.v * 0.5); if (!g.animals.find(a => a.id === target.id).alive) cleared.add(target.id); }
+    const before = gun.shells;
+    g.input(pid, { t: 'shoot', x: target.x + gauss(L.aim), y: target.y + gauss(L.aim) });
+    if (gun.shells < before) { sus.set(target.id, top.v * 0.5); if (!g.animals.find(a => a.id === target.id).alive) cleared.add(target.id); }
   };
 }
 
-function play(wolves, wl, fl) {
-  const g = new Game([{ id: 1, name: 'F', role: 'farmer' }, ...Array.from({ length: wolves }, (_, i) => ({ id: 2 + i, name: 'W' + i, role: 'wolf' }))]);
-  const w = Array.from({ length: wolves }, (_, i) => wolfBrain(g, 2 + i, WOLVES[wl])), f = farmerBrain(g, FARMERS[fl]);
-  while (!g.over) { for (const b of w) b(0.05); g.step(0.05); f(0.05, g.takeEvents()); }
+// One round. shells and goal override the table in game.js.
+function play({ f, w, shells, goal, farmer = 'ok', wolf = 'ok' }) {
+  if (shells) SPLITS[`${f}v${w}`] = [shells, goal];
+  const g = new Game([...Array.from({ length: f }, (_, i) => ({ id: 1 + i, name: 'F' + i, role: 'farmer' })), ...Array.from({ length: w }, (_, i) => ({ id: 100 + i, name: 'W' + i, role: 'wolf' }))]);
+  const wolves = Array.from({ length: w }, (_, i) => wolfBrain(g, 100 + i, WOLVES[wolf]));
+  const farmers = Array.from({ length: f }, (_, i) => farmerBrain(g, 1 + i, FARMERS[farmer]));
+  while (!g.over) {
+    for (const b of wolves) b(0.05);
+    g.step(0.05);
+    const events = g.takeEvents();
+    for (const b of farmers) if (!g.over) b(0.05, events);
+  }
   return g.over;
 }
 
-function table(wolves, rounds) {
-  const out = [];
-  for (const fl of Object.keys(FARMERS)) for (const wl of Object.keys(WOLVES)) {
-    const c = { farmer: 0, feast: 0, shells: 0, time: 0, len: 0 };
-    for (let i = 0; i < rounds; i++) { const o = play(wolves, wl, fl); c.len += o.time; if (o.winner === 'farmer') c.farmer++; else if (/feast/.test(o.reason)) c.feast++; else if (/shells/.test(o.reason)) c.shells++; else c.time++; }
-    const p = n => Math.round(n / rounds * 100) + '%';
-    out.push({ farmer: fl, wolf: wl, 'farmer wins': p(c.farmer), 'wolves: feast': p(c.feast), 'wolves: no shells': p(c.shells), 'wolves: time up': p(c.time), 'avg sec': Math.round(c.len / rounds) });
+// Shares the rounds between processor cores, leaving two free for everything else.
+function runAll(jobs) {
+  return new Promise((done, fail) => {
+    const out = [], todo = jobs.map((j, i) => [i, j]);
+    let left = jobs.length;
+    for (let i = 0; i < Math.min(jobs.length, Math.max(1, os.cpus().length - 2)); i++) {
+      const w = new Worker(__filename), next = () => (todo.length ? w.postMessage(todo.shift()) : w.terminate());
+      w.on('error', fail);
+      w.on('message', ([n, r]) => { out[n] = { ...jobs[n], ...r }; next(); if (!--left) done(out); });
+      next();
+    }
+  });
+}
+const pct = x => Math.round(x * 100) + '%';
+
+async function main() {
+  const args = process.argv.slice(2), rounds = Number((args.find(a => a.startsWith('rounds=')) || '').slice(7)) || 100;
+  const nums = args.map(Number).filter(Number.isFinite);
+  if (args[0] === 'search') {
+    const jobs = [];
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      const [f, w] = [nums[i], nums[i + 1]];
+      for (const shells of f === 1 ? [3, 4, 5, 6] : f === 2 ? [2, 3, 4, 5] : f < 5 ? [1, 2, 3] : [1, 2])
+        for (let goal = w + 1; goal <= Math.min(w + 6, 13); goal++) jobs.push({ f, w, shells, goal, rounds });
+    }
+    const res = await runAll(jobs);
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      const mine = res.filter(r => r.f === nums[i] && r.w === nums[i + 1]);
+      console.log(`\n${nums[i]} farmers v ${nums[i + 1]} wolves: farmer wins`);
+      console.log('chickens  ' + [...new Set(mine.map(r => r.goal))].map(g => String(g).padStart(5)).join(''));
+      for (const n of new Set(mine.map(r => r.shells))) console.log(`${n} each    ` + mine.filter(r => r.shells === n).map(r => pct(r.win).padStart(5)).join(''));
+    }
+    return;
   }
-  return out;
+  const splits = [2, 3, 4, 5, 6, 7, 8, 9, 10].filter(n => !nums.length || nums.includes(n)).flatMap(splitsFor);
+  const levels = [['new', 'new'], ['ok', 'ok'], ['good', 'good'], ['ok', 'hides']];
+  const res = await runAll(splits.flatMap(({ f, w }) => levels.map(([farmer, wolf]) => ({ f, w, farmer, wolf, rounds }))));
+  console.table(splits.map((s, i) => {
+    const [a, b, c, d] = res.slice(i * 4, i * 4 + 4);
+    return { split: `${s.f} v ${s.w}${s.best ? ' *' : ''}`, shells: s.shells, chickens: s.goal, new: pct(a.win), average: pct(b.win), good: pct(c.win), 'wolves only hide': pct(d.win), 'avg sec': Math.round(b.sec) };
+  }));
+  console.log(`Farmer wins, ${rounds} rounds each. * = suggested split.`);
 }
-// One line per setting: farmer win % for each farmer/wolf pair.
-function line(wolves, rounds, name) {
-  const t = table(wolves, rounds);
-  console.log(name.padEnd(44), t.map(r => `${r.farmer[0]}/${r.wolf[0]}:${r['farmer wins'].padStart(4)}(${r['wolves: feast']})`).join(' '));
-}
-module.exports = { table, play, line };
-if (require.main === module) {
-  const [wolves = 1, rounds = 200, extra, eat, sec] = process.argv.slice(2).map(Number);
-  if (extra) CFG.extraShells = extra; if (eat) CFG.eatSec = eat; if (sec) CFG.roundSec = sec;
-  console.log(`${wolves} wolf/wolves, ${wolves + CFG.extraShells} shells, eating takes ${CFG.eatSec}s, ${CFG.roundSec}s rounds, ${rounds} rounds each`);
-  console.table(table(wolves, rounds));
-}
+
+module.exports = { play };
+if (!isMainThread) {
+  parentPort.on('message', ([n, job]) => {
+    let win = 0, sec = 0;
+    for (let i = 0; i < job.rounds; i++) { const o = play(job); win += o.winner === 'farmer'; sec += o.time; }
+    parentPort.postMessage([n, { win: win / job.rounds, sec: sec / job.rounds }]);
+  });
+} else if (require.main === module) main();

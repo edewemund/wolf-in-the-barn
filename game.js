@@ -12,13 +12,12 @@ const CFG = {
   react: [0.15, 0.9],           // how late bots react to the bell (seconds)
   resume: [0.1, 1.3],           // how late bots go back to normal after it (seconds)
   eatSec: 0.8, eatRange: 28,
-  goal: [0, 3, 5, 6],           // chickens to eat with 1, 2 or 3 wolves
   dawnWinner: 'farmer',         // who wins when time runs out (was 'wolves', but then just hiding won 80-90% of rounds)
   yardPull: 0.35,               // how often a sheep or pig strolls to the chicken yard (gives wolves cover)
   roam: 0.3,                    // how often it crosses to a random far spot (keeps the field from emptying)
   shotCooldown: 0.9,
-  extraShells: 3,               // shells = wolves + extraShells
-  counts: { sheep: 12, pig: 5, chicken: 7 },
+  refundSec: 0.6,               // two farmers fire at the same animal: the late shot costs nothing
+  counts: { sheep: 12, pig: 5, chicken: 7 }, // big teams get a few more, see the constructor
   speed: { sheep: 36, pig: 28, chicken: 50 },
   runMul: 2.3,
   // How bodies move. Bots and players share these, so nobody stands out.
@@ -33,6 +32,38 @@ const CFG = {
   hen: { x: 820, y: 470, w: 110, h: 100 },
   chickenArea: { x: 620, y: 330, w: 310, h: 130 },
 };
+
+// Fair teams, found by playing thousands of scripted rounds (test/balance.js).
+// 'farmers v wolves': [shells for EACH farmer, chickens the wolves must eat].
+// More farmers have more eyes, so each one gets fewer shells.
+const SPLITS = {
+  '1v1': [4, 3],
+  '1v2': [5, 5], '2v1': [1, 3],
+  '1v3': [4, 7], '2v2': [3, 4], '3v1': [1, 3],
+  '1v4': [6, 9], '2v3': [3, 6], '3v2': [2, 4], '4v1': [1, 3],
+  '2v4': [4, 7], '3v3': [2, 6], '4v2': [1, 5], '5v1': [1, 3], // no 1v5: one farmer cannot win it
+  '2v5': [4, 10], '3v4': [2, 8], '4v3': [2, 5], '5v2': [1, 5],
+  '3v5': [3, 8], '4v4': [2, 7], '5v3': [2, 5],
+  '3v6': [3, 11], '4v5': [2, 8], '5v4': [2, 6], '6v3': [1, 7],
+  '3v7': [3, 12], '4v6': [2, 11], '5v5': [2, 7], '6v4': [2, 5],
+};
+// What the game suggests for each number of players.
+const BEST = { 2: '1v1', 3: '1v2', 4: '2v2', 5: '2v3', 6: '2v4', 7: '3v4', 8: '3v5', 9: '4v5', 10: '4v6' };
+const HELP = { none: 0, wolves: -1, farmers: 1 }; // the host can move the goal by one chicken
+
+// Every split for this many players: [{ f, w, shells, goal, best }]
+function splitsFor(n) {
+  return Object.entries(SPLITS).map(([k, [shells, goal]]) => {
+    const [f, w] = k.split('v').map(Number);
+    return { f, w, shells, goal, best: BEST[n] === k };
+  }).filter(s => s.f + s.w === n);
+}
+
+// Who farms next: whoever has farmed least, then whoever has waited longest.
+// players: [{ farmed, lastFarmed }] (number of times, and in which round)
+function pickFarmers(players, count) {
+  return [...players].sort((a, b) => a.farmed - b.farmed || a.lastFarmed - b.lastFarmed).slice(0, count);
+}
 
 const BELLS = {
   freeze:  { dur: 4,   label: 'Freeze' },
@@ -68,7 +99,8 @@ class Game {
   // players: [{ id, name, role: 'farmer' | 'wolf' | 'spectator' }]
   // ready: seconds before the round really starts.
   // practice: one wolf alone, guided step by step, with no clock and no farmer.
-  constructor(players, { ready = 0, practice = false } = {}) {
+  // help: 'none' | 'wolves' | 'farmers', an easier or harder chicken goal.
+  constructor(players, { ready = 0, practice = false, help = 'none' } = {}) {
     this.players = players;
     this.ready = ready;
     this.practice = practice ? { step: 'walk', walked: 0, slept: false, doneFor: 0 } : null;
@@ -77,24 +109,29 @@ class Game {
     this.events = [];
     this.inputs = {};
     this.over = null;
-    this.cool = 0;
     this.eaten = 0;
     this.bell = null;
     this.warn = null;           // the announced bell that has not rung yet
     this.nextBell = rand(...CFG.bellEvery) - CFG.warnSec; // seconds until the next warning
     this.time = 0;
-    this.farmerCursor = null;
+
+    const farmers = players.filter(p => p.role === 'farmer'), wolfCount = players.filter(p => p.role === 'wolf').length;
+    const [shells, goal] = SPLITS[`${farmers.length}v${wolfCount}`] || [4, wolfCount + 2];
+    this.need = practice ? 1 : goal + (HELP[help] || 0); // chickens the wolves must eat to win
+    this.guns = new Map(farmers.map(p => [p.id, { shells, cool: 0, cur: null }])); // each farmer has their own
+    // Enough sheep to hide among, and a couple of chickens more than the goal.
+    const counts = { ...CFG.counts, sheep: Math.max(CFG.counts.sheep, wolfCount + 9), chicken: Math.max(CFG.counts.chicken, this.need + 2) };
 
     let id = 0;
     for (const kind of ['sheep', 'pig', 'chicken']) {
-      for (let i = 0; i < CFG.counts[kind]; i++) {
+      for (let i = 0; i < counts[kind]; i++) {
         const p = randomSpot(kind);
         this.animals.push({
           id: id++, kind, x: p.x, y: p.y, dir: rand(0, Math.PI * 2),
           state: 'idle', t: rand(0, 3), tx: p.x, ty: p.y,
           v: 0, w: 0,           // current speed and turning speed
           sway: [rand(0.5, 1.1), rand(0, 7), rand(1.6, 2.4), rand(0, 7), rand(0.3, 0.8), rand(0, 7)],
-          alive: true, eaten: false, wantLie: false, lying: false, moving: false, running: false,
+          alive: true, eaten: false, diedAt: -Infinity, away: false, wantLie: false, lying: false, moving: false, running: false,
           owner: null, struggle: false, eatT: 0, eatId: -1,
           giveUp: 0, act: null, heard: null, react: 0, resume: 0, heading: 0, runTo: 0, // bot brain
         });
@@ -110,16 +147,16 @@ class Game {
       p.animal = a.id;
       this.inputs[p.id] = {};
     }
-    const wolves = this.wolfAnimals().length;
-    this.shells = wolves + CFG.extraShells;
-    this.need = CFG.goal[wolves]; // chickens the wolves must eat to win
     if (this.practice) {
-      this.need = 1;
       this.nextBell = Infinity; // the lesson rings its own bell
       const w = this.wolfAnimals()[0];
       w.x = CFG.W / 2; w.y = CFG.H / 2 + 20;
     }
   }
+
+  // Shells left, all farmers together.
+  get shells() { let n = 0; for (const g of this.guns.values()) n += g.shells; return n; }
+  get theFarmer() { return this.players.filter(p => p.role === 'farmer').length > 1 ? 'The farmers' : 'The farmer'; }
 
   wolfAnimals() { return this.animals.filter(a => a.owner !== null); }
 
@@ -142,7 +179,7 @@ class Game {
       }
     } else if (p.role === 'farmer') {
       if (msg.t === 'cur') {
-        if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) this.farmerCursor = { x: clamp(msg.x, 0, CFG.W), y: clamp(msg.y, 0, CFG.H) };
+        if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) this.guns.get(pid).cur = { x: clamp(msg.x, 0, CFG.W), y: clamp(msg.y, 0, CFG.H) };
       }
       else if (msg.t === 'shoot') this.shoot(p, msg.x, msg.y);
     }
@@ -150,18 +187,22 @@ class Game {
 
   shoot(p, x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (this.ready > 0 || this.cool > 0 || this.shells <= 0) return;
-    this.shells--;
-    this.cool = CFG.shotCooldown;
+    const gun = this.guns.get(p.id);
+    if (this.ready > 0 || !gun || gun.cool > 0 || gun.shells <= 0) return;
     let hit = null, best = Infinity;
     for (const a of this.animals) {
       if (!a.alive) continue;
       const d = Math.hypot(a.x - x, a.y - y);
       if (d < CFG.hitRadius[a.kind] && d < best) { best = d; hit = a; }
     }
+    // A teammate shot this animal a blink earlier: don't waste a shell on it.
+    if (!hit && this.animals.some(a => this.time - a.diedAt < CFG.refundSec && Math.hypot(a.x - x, a.y - y) < CFG.hitRadius[a.kind])) return;
+    gun.shells--;
+    gun.cool = CFG.shotCooldown;
     const ev = { t: 'shot', x: Math.round(x), y: Math.round(y), id: hit ? hit.id : null, wolf: false, name: null };
     if (hit) {
       hit.alive = false;
+      hit.diedAt = this.time;
       hit.moving = hit.running = hit.lying = hit.wantLie = false;
       hit.v = hit.w = 0;
       if (hit.owner !== null) {
@@ -173,20 +214,49 @@ class Game {
     this.events.push(ev);
     const wolvesLeft = this.wolfAnimals().filter(a => a.alive).length;
     if (wolvesLeft === 0) this.end('farmer', 'Every wolf was caught.');
-    else if (this.shells === 0) this.end('wolves', 'The farmer ran out of shells.');
+    else if (this.shells === 0) this.end('wolves', `${this.theFarmer} ran out of shells.`);
   }
 
-  // A wolf player left mid-round: their sheep goes back to being a normal bot.
+  // The connection dropped (or came back). Until the player returns, a wolf's
+  // sheep behaves like any other sheep, so the farmers can't spot the disconnect.
+  setAway(pid, away) {
+    const gun = this.guns.get(pid);
+    if (gun) gun.cur = null;
+    const a = this.animals.find(a => a.owner === pid);
+    if (!a || !a.alive || a.away === away) return;
+    a.away = away;
+    this.inputs[pid] = {};
+    if (away) this.toBot(a);
+    else { a.act = null; a.wantLie = a.lying; } // still asleep? the player decides when to get up
+  }
+
+  // Hands a player's sheep to the bot brain without a visible jump.
+  toBot(a) {
+    a.state = 'idle'; a.t = rand(0.3, 2); a.eatT = 0; a.eatId = -1;
+    a.react = rand(0, 0.4); a.resume = rand(...CFG.resume);
+    const asleep = a.wantLie && this.bell && this.bell.type === 'lie';
+    a.act = asleep ? 'lie' : null;
+    a.heard = asleep ? this.bell : null;
+    a.wantLie = !!asleep;
+  }
+
+  // A player left for good. A wolf's sheep goes back to being a normal bot.
   dropPlayer(pid) {
     const p = this.players.find(p => p.id === pid);
     if (!p) return;
-    if (p.role === 'farmer') return this.end('wolves', 'The farmer left the game.');
-    const a = this.animals.find(a => a.owner === pid);
-    if (a) { a.owner = null; a.wantLie = false; a.state = 'idle'; a.t = 1; }
+    if (p.role === 'farmer') {
+      p.role = 'spectator';
+      this.guns.delete(pid);
+      if (!this.guns.size) this.end('wolves', 'The farmer left the game.');
+      else if (this.shells === 0) this.end('wolves', `${this.theFarmer} ran out of shells.`);
+      return;
+    }
+    const a = this.animals.find(a => a.owner === pid), before = this.wolfTotal();
+    if (a) { a.owner = null; if (a.alive && !a.away) this.toBot(a); a.away = false; }
     p.role = 'spectator';
     if (a && a.alive) {
       delete p.animal; // it really is just a sheep now
-      this.need = Math.max(this.eaten + 1, CFG.goal[this.wolfTotal()]); // fewer wolves, smaller goal
+      this.need = Math.max(this.eaten + 1, Math.round(this.need * this.wolfTotal() / before)); // fewer wolves, smaller goal
     }
     if (this.wolfAnimals().filter(a => a.alive).length === 0 && !this.over)
       this.end('farmer', 'All the wolves left.');
@@ -212,7 +282,7 @@ class Game {
     }
     if (this.practice) this.stepPractice(dt);
     else this.left -= dt;
-    this.cool = Math.max(0, this.cool - dt);
+    for (const g of this.guns.values()) g.cool = Math.max(0, g.cool - dt);
     if (this.left <= 0) { this.left = 0; return this.end(CFG.dawnWinner, CFG.dawnWinner === 'farmer' ? 'Morning came and the wolves were still hungry.' : 'The wolves survived until morning.'); }
 
     // Bells: quiet -> warning (nobody reacts yet) -> bell -> quiet
@@ -243,7 +313,7 @@ class Game {
     for (const a of this.animals) a.struggle = false;
     for (const a of this.animals) {
       if (!a.alive) continue;
-      if (a.owner !== null) this.stepWolf(a, dt);
+      if (a.owner !== null && !a.away) this.stepWolf(a, dt);
       else this.stepBot(a, dt);
     }
     this.separate();
@@ -483,11 +553,12 @@ class Game {
       if (isWolf && (showAll || role === 'wolf' || !x.alive)) f |= F.wolf;
       a.push([x.id, KIND_CODE[x.kind], Math.round(x.x * 10) / 10, Math.round(x.y * 10) / 10, Math.round(x.dir * 100) / 100, f]);
     }
+    const gun = role === 'farmer' && this.guns.get(pid); // farmers see their own shells, everyone else the total
     const snap = {
-      t: 's', ready: Math.ceil(this.ready), left: Math.ceil(this.left), shells: this.shells, eaten: this.eaten, need: this.need, wolves: this.wolfTotal(),
+      t: 's', ready: Math.ceil(this.ready), left: Math.ceil(this.left), shells: gun ? gun.shells : this.shells, eaten: this.eaten, need: this.need, wolves: this.wolfTotal(),
       bell: this.bell ? { type: this.bell.type, label: BELLS[this.bell.type].label, left: Math.ceil(this.bell.left) } : null,
       warn: this.warn ? { type: this.warn.type, label: BELLS[this.warn.type].label, left: Math.ceil(this.warn.left) } : null,
-      cur: role === 'farmer' ? null : this.farmerCursor,
+      cur: [...this.guns].filter(([id, g]) => id !== pid && g.cur).map(([id, g]) => [id, Math.round(g.cur.x), Math.round(g.cur.y)]), // the other farmers' crosshairs
       a,
     };
     // Private hints for the wolf's own screen. Nobody else gets these.
@@ -505,4 +576,4 @@ class Game {
   takeEvents() { const e = this.events; this.events = []; return e; }
 }
 
-module.exports = { Game, CFG, BELLS, F };
+module.exports = { Game, CFG, BELLS, F, HELP, SPLITS, splitsFor, pickFarmers };

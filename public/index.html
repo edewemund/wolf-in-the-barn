@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Wolf in the Barn</title>
+<meta name="description" content="A party game for 2 to 10 friends. Wolves hide among the sheep, farmers hunt them.">
+<!-- the card people see when the link is pasted in a chat; chat apps need the full address -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Come play Wolf in the Barn">
+<meta property="og:description" content="Tap to join. No install, just type your name.">
+<meta property="og:image" content="https://wolf-in-the-barn.onrender.com/preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
 <!-- media="print" + onload: the fonts load in the background. Otherwise a slow or blocked font site stops the game from starting. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -56,42 +65,63 @@
 
   <div id="coach" hidden><span id="coachText" role="status"></span><button id="coachQuit" tabindex="-1">Leave practice</button></div>
 
+  <div id="net" role="status" hidden><span>Connection lost. Getting you back in...</span><button id="netQuit">Leave</button></div>
+
   <section id="home" class="panel">
-    <h1>Wolf in the Barn</h1>
-    <p class="tag">You're a wolf dressed as a sheep. Fool the farmer and steal the chickens.</p>
+    <h1 id="homeTitle">Wolf in the Barn</h1>
+    <p class="tag" id="homeTag"></p>
     <label for="name">Your name</label>
     <input id="name" maxlength="16" autocomplete="off" placeholder="e.g. Sam">
-    <button id="create" class="big">Create a room</button>
-    <div class="or">or join a friend</div>
-    <div class="row">
-      <input id="code" maxlength="4" autocomplete="off" placeholder="CODE" aria-label="Room code">
-      <button id="join">Join</button>
+    <!-- opened from an invite link -->
+    <div id="invited" hidden>
+      <button id="joinInvite" class="big">Join the barn</button>
+      <button id="notThis" class="ghost">Go to the start page instead</button>
     </div>
-    <button id="practiceHome" class="ghost">Practise alone (1 minute)</button>
+    <div id="fresh">
+      <button id="create" class="big">Create a room</button>
+      <div class="or">or join a friend</div>
+      <div class="row">
+        <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="CODE" aria-label="Room code">
+        <button id="join">Join</button>
+      </div>
+      <button id="practiceHome" class="ghost">Practise alone (1 minute)</button>
+    </div>
     <p class="err" id="homeErr" role="alert"></p>
   </section>
 
-  <section id="lobby" class="panel" hidden>
-    <p class="small">Room code</p>
-    <div id="roomCode">----</div>
-    <p class="small">Send this code to your friends. They open the same link and press Join.</p>
-    <ul id="players"></ul>
-    <div id="hostBox">
-      <label for="wolves">Wolves per round</label>
-      <select id="wolves"><option value="1">1 wolf</option><option value="2">2 wolves</option><option value="3">3 wolves</option></select>
-      <button id="start" class="big">Start round</button>
+  <section id="lobby" class="panel wide" hidden>
+    <div id="inviteBox">
+      <p class="small">Room code</p>
+      <div id="roomCode">----</div>
+      <button id="share" class="big">Invite friends</button>
+      <div id="linkRow"><button id="copy">Copy link</button><button id="qrBtn">Show QR code</button></div>
+      <p class="small" id="roomLink"></p>
+      <figure id="qrBox"><canvas id="qr" role="img" aria-label="QR code with the link to this room"></canvas><figcaption class="small">Same room? Scan this with a phone.</figcaption></figure>
     </div>
-    <p class="small" id="waitHost">Waiting for the host to start...</p>
-    <p class="err" id="lobbyErr" role="alert"></p>
-    <button id="leaveRoom" class="ghost">Leave room</button>
-    <button id="practiceLobby" class="ghost">New here? Practise first (1 minute)</button>
-    <details>
-      <summary>How to play</summary>
-      <p><b>Farmer:</b> one of the sheep is a wolf in disguise (sometimes more than one). Watch for anyone moving strangely. Click to shoot. Shoot an innocent animal and you waste a shell. You win if you catch every wolf, or if time runs out.</p>
-      <p><b>Wolf:</b> you're dressed as a sheep, and you're here to eat the chickens in the yard by the hen house. Move with WASD or arrows, hold Shift to run. You hear a warning 2 seconds before each bell. When it rings, do what the animals do: freeze, sleep (Space), run to the trough or scatter. Don't move early, the animals wait for the bell. On a phone, use the joystick and the buttons instead. Stand next to a chicken and hold F to eat it. Eat enough of them before time runs out and you win. Just hiding is not enough.</p>
-      <p><b>Everyone else</b> spectates and can see the wolves. Shout at the farmer.</p>
-      <p>The farmer role rotates every round.</p>
-    </details>
+    <div id="teamBox">
+      <h2 id="count"></h2>
+      <ul id="players"></ul>
+      <div id="setup">
+        <p class="small" id="splitsLabel">Farmers v wolves (★ suggested)</p>
+        <div id="splits" role="group" aria-label="Teams"></div>
+        <p id="splitText" aria-live="polite"></p>
+        <div id="helpRow"><label for="help">Balance</label>
+        <select id="help"><option value="none">Fair for both</option><option value="wolves">Help the wolves</option><option value="farmers">Help the farmers</option></select></div>
+      </div>
+      <button id="start" class="big">Start round</button>
+      <p class="small" id="waitHost">Waiting for the host to start...</p>
+      <p class="err" id="lobbyErr" role="alert"></p>
+    </div>
+    <div id="moreBox">
+      <button id="practiceLobby" class="ghost">New here? Practise first (1 minute)</button>
+      <button id="leaveRoom" class="ghost">Leave room</button>
+      <details>
+        <summary>How to play</summary>
+        <p><b>Farmers:</b> some of the sheep are wolves in disguise. Watch for anyone moving strangely, and click to shoot. Every farmer has their own shells, and shooting an innocent animal wastes one. You win if you catch every wolf, or if time runs out.</p>
+        <p><b>Wolves:</b> you're dressed as a sheep, and you're here to eat the chickens in the yard by the hen house. Move with WASD or arrows, hold Shift to run. You hear a warning 2 seconds before each bell. When it rings, do what the animals do: freeze, sleep (Space), run to the trough or scatter. Don't move early, the animals wait for the bell. On a phone, use the joystick and the buttons instead. Stand next to a chicken and hold F to eat it. You win if you eat enough of them in time, or if the farmers run out of shells. Just hiding is not enough.</p>
+        <p>Everybody plays, and the teams change every round.</p>
+      </details>
+    </div>
   </section>
 
   <section id="card" class="panel" hidden>
@@ -107,11 +137,13 @@
     <p id="overReason"></p>
     <p id="overWolves"></p>
     <p class="small" id="overStats"></p>
+    <p id="overNext"></p>
     <button id="again" class="big">Next round</button>
     <p class="small" id="overWait">Waiting for the host to start the next round...</p>
     <button id="toLobby" class="ghost">Back to lobby</button>
   </section>
 </div>
+<script src="qrcode.js"></script>
 <script src="audio.js"></script>
 <script src="client.js"></script>
 </body>

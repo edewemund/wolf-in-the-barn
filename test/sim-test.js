@@ -1,6 +1,6 @@
 // Headless checks of the game rules. Run: npm test
 const assert = require('assert');
-const { Game, CFG, BELLS, F } = require('../game');
+const { Game, CFG, BELLS, F, SPLITS, splitsFor, pickFarmers } = require('../game');
 const { compare } = require('./motion');
 
 const players = () => [
@@ -8,6 +8,8 @@ const players = () => [
   { id: 2, name: 'Wolfy', role: 'wolf' },
   { id: 3, name: 'Watcher', role: 'spectator' },
 ];
+const SHELLS = SPLITS['1v1'][0];
+const team = (f, w) => [...Array.from({ length: f }, (_, i) => ({ id: 1 + i, name: 'F' + i, role: 'farmer' })), ...Array.from({ length: w }, (_, i) => ({ id: 100 + i, name: 'W' + i, role: 'wolf' }))];
 // Skips the warning and rings this bell right now.
 function ring(g, type) { g.warn = { type, left: 0.01 }; g.step(0.05); assert.strictEqual(g.bell.type, type); }
 const run = (g, sec) => { for (let i = 0; i < Math.round(sec / 0.05); i++) g.step(0.05); };
@@ -19,7 +21,7 @@ test('setup: one wolf sheep, shells and chicken goal', () => {
   const wolves = g.animals.filter(a => a.owner !== null);
   assert.strictEqual(wolves.length, 1);
   assert.strictEqual(wolves[0].kind, 'sheep');
-  assert.strictEqual(g.shells, 1 + CFG.extraShells);
+  assert.strictEqual(g.shells, SHELLS);
   assert.strictEqual(g.need, 3);
 });
 
@@ -28,7 +30,7 @@ test('farmer snapshot never reveals a living wolf', () => {
   for (let i = 0; i < 200; i++) g.step(0.05);
   const snap = g.snapshot(1);
   assert.ok(snap.a.every(r => !(r[5] & F.wolf)));
-  assert.strictEqual(snap.cur, null);
+  assert.deepStrictEqual(snap.cur, []);
 });
 
 test('wolf and spectator see the wolf', () => {
@@ -63,11 +65,11 @@ test('shooting a sheep wastes a shell, shooting the wolf ends the round', () => 
   const w = g.animals.find(a => a.owner === 2);
   const sheep = g.animals.find(a => a.kind === 'sheep' && a.owner === null && Math.hypot(a.x - w.x, a.y - w.y) > 40);
   g.input(1, { t: 'shoot', x: sheep.x, y: sheep.y });
-  assert.strictEqual(g.shells, CFG.extraShells);
+  assert.strictEqual(g.shells, SHELLS - 1);
   assert.strictEqual(sheep.alive, false);
   assert.ok(!g.over);
   g.input(1, { t: 'shoot', x: w.x, y: w.y }); // cooldown: ignored
-  assert.strictEqual(g.shells, CFG.extraShells);
+  assert.strictEqual(g.shells, SHELLS - 1);
   g.step(1);
   g.input(1, { t: 'shoot', x: w.x, y: w.y });
   assert.strictEqual(g.over.winner, 'farmer');
@@ -75,7 +77,7 @@ test('shooting a sheep wastes a shell, shooting the wolf ends the round', () => 
 
 test('running out of shells gives the wolves the win', () => {
   const g = new Game(players());
-  for (let i = 0; i < 1 + CFG.extraShells; i++) { g.input(1, { t: 'shoot', x: 5, y: 5 }); g.step(1); }
+  for (let i = 0; i < SHELLS; i++) { g.input(1, { t: 'shoot', x: 5, y: 5 }); g.step(1); }
   assert.strictEqual(g.over.winner, 'wolves');
 });
 
@@ -216,7 +218,7 @@ test('get-ready time: nobody can shoot or eat and the clock waits', () => {
   g.input(2, { t: 'in', eat: true });
   for (let i = 0; i < 100; i++) { w.x = c.x - 15; w.y = c.y; g.step(0.05); }
   g.input(1, { t: 'shoot', x: w.x, y: w.y });
-  assert.ok(g.eaten === 0 && w.alive && g.shells === 1 + CFG.extraShells && g.left === CFG.roundSec);
+  assert.ok(g.eaten === 0 && w.alive && g.shells === SHELLS && g.left === CFG.roundSec);
   run(g, 4);
   assert.ok(g.ready === 0 && g.left < CFG.roundSec, 'the round should have started');
 });
@@ -261,6 +263,85 @@ test('joystick: any angle works, nonsense is ignored', () => {
     g.input(2, { t: 'in', a: bad }); run(g, 1);
     assert.ok(!w.moving && Number.isFinite(w.x) && Number.isFinite(w.dir));
   }
+});
+
+test('every group from 2 to 10 players has fair teams that nobody sits out of', () => {
+  for (let n = 2; n <= 10; n++) {
+    const all = splitsFor(n);
+    assert.strictEqual(all.filter(s => s.best).length, 1, `${n} players need one suggested split`);
+    for (const s of all) {
+      const g = new Game(team(s.f, s.w));
+      assert.ok(s.f + s.w === n && s.shells >= 1);
+      assert.strictEqual(g.shells, s.f * s.shells);
+      assert.strictEqual(g.need, s.goal);
+      assert.strictEqual(g.wolfAnimals().length, s.w);
+      assert.ok(g.animals.filter(a => a.kind === 'chicken').length > g.need, 'enough chickens to win');
+      assert.ok(g.animals.filter(a => a.kind === 'sheep').length >= s.w + 9, 'enough sheep to hide among');
+    }
+  }
+  assert.deepStrictEqual(SPLITS['3v1'], [1, 3]);
+  assert.ok(!SPLITS['1v5'], 'one farmer cannot beat five wolves');
+  assert.strictEqual(new Game(team(2, 2), { help: 'wolves' }).need, SPLITS['2v2'][1] - 1);
+  assert.strictEqual(new Game(team(2, 2), { help: 'farmers' }).need, SPLITS['2v2'][1] + 1);
+});
+
+test('farmers have their own shells, and the wolves win only when all are gone', () => {
+  const g = new Game(team(3, 1)), miss = id => g.input(id, { t: 'shoot', x: 5, y: 5 });
+  miss(1); miss(2); // at the same moment: no shared reload time
+  assert.deepStrictEqual([1, 2, 3, 100].map(id => g.snapshot(id).shells), [0, 0, 1, 1]);
+  g.step(1); miss(1);
+  assert.ok(!g.over && g.shells === 1, 'an empty gun does nothing');
+  miss(3);
+  assert.strictEqual(g.over.winner, 'wolves');
+  assert.ok(/^The farmers ran out/.test(g.over.reason));
+});
+
+test('two farmers shooting the same animal together waste only one shell', () => {
+  const g = new Game(team(2, 2)), n = SPLITS['2v2'][0];
+  const pig = g.animals.find(a => a.kind === 'pig');
+  for (const a of g.animals) if (a !== pig) { a.x = 900; a.y = 100; }
+  g.input(1, { t: 'shoot', x: pig.x, y: pig.y }); g.input(2, { t: 'shoot', x: pig.x, y: pig.y });
+  assert.deepStrictEqual([g.snapshot(1).shells, g.snapshot(2).shells], [n - 1, n]);
+  run(g, 1); g.input(2, { t: 'shoot', x: pig.x, y: pig.y });
+  assert.strictEqual(g.snapshot(2).shells, n - 1, 'later it counts as a miss');
+});
+
+test('farmers see each other aim, and a farmer who quits does not end the round', () => {
+  const g = new Game(team(2, 2));
+  g.input(1, { t: 'cur', x: 10, y: 20 }); g.input(2, { t: 'cur', x: 30, y: 40 });
+  assert.deepStrictEqual(g.snapshot(1).cur, [[2, 30, 40]]);
+  assert.strictEqual(g.snapshot(100).cur.length, 2);
+  g.dropPlayer(1);
+  assert.ok(!g.over && g.shells === SPLITS['2v2'][0]);
+  g.dropPlayer(2);
+  assert.strictEqual(g.over.winner, 'wolves');
+});
+
+test('everyone gets both roles: turns differ by at most one', () => {
+  for (let n = 2; n <= 10; n++) for (const { f } of splitsFor(n)) {
+    const ps = Array.from({ length: n }, () => ({ farmed: 0, lastFarmed: 0 }));
+    for (let round = 1; round <= n; round++) for (const p of pickFarmers(ps, f)) { p.farmed++; p.lastFarmed = round; }
+    assert.ok(ps.every(p => p.farmed === f), `${n} players, ${f} farmers: ${ps.map(p => p.farmed)}`);
+  }
+});
+
+test('a wolf who loses connection acts like any sheep, and the farmer data stays the same', () => {
+  const g = new Game(team(1, 2)); g.nextBell = 999;
+  const w = g.animals.find(a => a.owner === 100);
+  g.input(100, { t: 'in', r: true, run: true }); run(g, 1);
+  const before = JSON.stringify(g.snapshot(1));
+  g.setAway(100, true);
+  assert.strictEqual(JSON.stringify(g.snapshot(1)), before);
+  ring(g, 'lie'); run(g, 2.5);
+  assert.ok(w.lying, 'it sleeps when the bell rings');
+  g.setAway(100, false); run(g, 0.5);
+  assert.ok(w.lying, 'and is still asleep when its player returns');
+  g.input(100, { t: 'lie' }); run(g, 0.3);
+  assert.ok(!w.lying && w.owner === 100);
+  // disconnecting while asleep must not make it jump up
+  g.input(100, { t: 'lie' }); g.bell = null; ring(g, 'lie'); run(g, 1); assert.ok(w.lying);
+  g.setAway(100, true); run(g, 1); assert.ok(w.lying);
+  run(g, 8); g.bell = null; run(g, 3); assert.ok(!w.lying, 'it wakes up with the others');
 });
 
 console.log(`\n${passed} tests passed`);
