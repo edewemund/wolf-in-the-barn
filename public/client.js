@@ -639,6 +639,15 @@ async function go(msg) {
   $('homeErr').textContent = '';
   try { await connect(); clearTimeout(slow); $('homeErr').textContent = ''; send(msg); } catch { clearTimeout(slow); $('homeErr').textContent = 'Could not reach the server. Is it running?'; }
 }
+// Eddy's other project. Put the public address here and the button opens it in a new tab.
+// Until then it only says that it is coming.
+const EDDY_CITY = '';
+$('eddySoon').hidden = !!EDDY_CITY;
+$('eddyCity').onclick = () => {
+  if (EDDY_CITY) window.open(EDDY_CITY, '_blank', 'noopener');
+  else $('eddyNote').textContent = 'Eddy City is still being built. Check back soon!';
+};
+
 $('create').onclick = () => go({ t: 'create', name: nameVal() });
 $('join').onclick = () => {
   const code = $('code').value.trim().toUpperCase();

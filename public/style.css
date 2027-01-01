@@ -31,6 +31,11 @@ button.ghost{background:transparent;margin-top:10px}
 #players li span{color:#7a6250;font-weight:700;font-size:14px}
 details{text-align:left;margin-top:12px;font-size:14px}
 summary{font-weight:800;cursor:pointer}
+#credit{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;margin-top:6px;padding-top:10px;border-top:2px dashed #cdb89f;font-size:15px}
+#credit b{font:400 19px 'Lilita One',Nunito,sans-serif;color:#b3261e}
+#eddyCity{background:#fff;padding:6px 14px;font-size:15px}
+#eddyCity small{font-size:12px;color:#6b5646;margin-left:4px}
+#eddyNote{flex-basis:100%;margin:0;font-weight:700}#eddyNote:not(:empty){margin-top:8px}
 
 /* ---------- lobby ---------- */
 .wide{width:min(760px,94%);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:0 26px;align-items:start}
