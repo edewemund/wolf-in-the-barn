@@ -645,7 +645,10 @@ const EDDY_CITY = '';
 $('eddySoon').hidden = !!EDDY_CITY;
 $('eddyCity').onclick = () => {
   if (EDDY_CITY) window.open(EDDY_CITY, '_blank', 'noopener');
-  else $('eddyNote').textContent = 'Eddy City is still being built. Check back soon!';
+  else {
+    $('eddyNote').textContent = 'Eddy City is still being built. Check back soon!';
+    $('home').scrollTop = $('home').scrollHeight; // small phones: the note is below the edge
+  }
 };
 
 $('create').onclick = () => go({ t: 'create', name: nameVal() });
