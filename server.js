@@ -10,7 +10,7 @@ const { Game, CFG, HELP, splitsFor, pickFarmers } = require('./game');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
 const MAX_PLAYERS = 10;
 const MAX_MSGS = 100;      // messages per second from one player; the game itself sends far fewer
 const PING_MS = Number(process.env.PING_MS) || 10000; // how often we check that players are still there
@@ -22,11 +22,13 @@ const server = http.createServer((req, res) => {
   let url;
   try { url = decodeURIComponent((req.url || '/').split('?')[0]); }
   catch { res.writeHead(400); return res.end(); } // malformed address like /%
-  if (url === '/' || /^\/[a-z]{4}$/i.test(url)) url = '/index.html'; // /KWPT is an invite link, the page reads the code itself
+  const invite = /^\/[a-z]{4}$/i.test(url); // /KWPT is an invite link, the page reads the code itself
+  if (url === '/' || invite) url = '/index.html';
   const file = path.normalize(path.join(PUBLIC, url));
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); } // block ../ tricks
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
+    if (invite) res.setHeader('X-Robots-Tag', 'noindex'); // rooms are temporary: search engines should only list the start page
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });

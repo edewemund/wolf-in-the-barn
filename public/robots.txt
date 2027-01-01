@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://wolf-in-the-barn.onrender.com/sitemap.xml

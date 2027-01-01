@@ -30,6 +30,8 @@ const get = p => new Promise((ok, no) => {
   r.setTimeout(3000, () => r.destroy(new Error('timeout')));
 });
 
+const page = async p => { const r = await fetch(`http://127.0.0.1:${PORT}${p}`); return { status: r.status, type: r.headers.get('content-type'), robots: r.headers.get('x-robots-tag'), body: await r.text() }; };
+
 async function player() {
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
   const p = { ws, log: [], send: m => ws.send(JSON.stringify(m)) };
@@ -71,6 +73,15 @@ const wolfCount = p => p.last('s').a.filter(a => a[5] & F.wolf).length;
     let up = false;
     for (let i = 0; i < 50 && !up; i++) { await sleep(100); up = await get('/').then(c => c === 200, () => false); }
     assert.ok(up, 'server did not start');
+
+    test('search engines can list the start page, but not invite links', async () => {
+      const home = await page('/'), invite = await page('/KWPT'), robots = await page('/robots.txt'), map = await page('/sitemap.xml');
+      assert.strictEqual(home.robots, null);
+      assert.ok(!/<meta[^>]+noindex/i.test(home.body));
+      assert.strictEqual(invite.robots, 'noindex');
+      assert.ok(robots.status === 200 && robots.type.startsWith('text/plain') && !/^Disallow: *\//m.test(robots.body));
+      assert.ok(map.status === 200 && map.type.startsWith('application/xml') && map.body.includes('<loc>https://wolf-in-the-barn.onrender.com/</loc>'));
+    });
 
     test('two farmers, three wolves: the pack sees each other, no farmer sees a wolf', async () => {
       const r = await round(5, 2);
