@@ -90,12 +90,16 @@ cv.addEventListener('pointerdown', () => { $('soundBox').hidden = true; });
 renderSound();
 
 // ---------- networking ----------
+// Online, this page comes from a free static site that never sleeps, and the game runs on its own
+// server, which does. At home (localhost, Wi-Fi, tunnel) one server does both.
+const ONLINE = location.hostname.endsWith('.onrender.com');
+const SERVER = ONLINE ? 'https://wolf-in-the-barn.onrender.com' : location.origin;
 let connecting = null; // a second click while connecting waits for the same connection
 function connect() {
   if (S.ws && S.ws.readyState === 1) return Promise.resolve();
   if (connecting) return connecting;
   connecting = new Promise((ok, fail) => {
-    const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+    const ws = new WebSocket(SERVER.replace(/^http/, 'ws'));
     let opened = false;
     S.ws = ws;
     ws.onopen = () => { opened = true; ok(); };
@@ -632,12 +636,26 @@ $('shoot').addEventListener('pointerdown', e => {
 // ---------- buttons ----------
 const nameVal = () => { const n = $('name').value.trim(); try { localStorage.setItem('witb-name', n); } catch {} return n || 'Player'; };
 try { $('name').value = localStorage.getItem('witb-name') || ''; } catch {}
+// The free server naps when nobody plays. Asleep, it refuses connections until it is up again,
+// which can take a minute, so keep trying. Messages wait here; a new click replaces the last one.
+let waiting = null;
 async function go(msg) {
   if (S.returning) return;
-  // the free server naps when nobody plays, so the first connection can be slow
-  const slow = setTimeout(() => { $('homeErr').textContent = 'Waking up the server. This can take a minute...'; }, 2500);
+  const peek = msg.t === 'peek';
+  if (waiting) { if (peek) waiting.peek = msg; else waiting.click = msg; return; }
+  const mine = waiting = peek ? { peek: msg } : { click: msg };
+  const giveUp = Date.now() + (ONLINE ? 120000 : 8000);
+  const slow = setTimeout(() => { $('homeErr').textContent = ONLINE ? 'Waking up the barn. This can take a minute...' : 'Looking for the server...'; }, 1500);
   $('homeErr').textContent = '';
-  try { await connect(); clearTimeout(slow); $('homeErr').textContent = ''; send(msg); } catch { clearTimeout(slow); $('homeErr').textContent = 'Could not reach the server. Is it running?'; }
+  let ok = false;
+  while (!ok && Date.now() < giveUp) {
+    try { await connect(); ok = true; } catch { await nap(1500); }
+  }
+  clearTimeout(slow); waiting = null;
+  $('homeErr').textContent = ok ? '' : 'Could not reach the server. Check your internet and try again.';
+  if (!ok) return;
+  if (mine.peek && S.invite === mine.peek.code) send(mine.peek); // still looking at that invite?
+  if (mine.click) send(mine.click);
 }
 // Eddy's other project. Put the public address here and the button opens it in a new tab.
 // Until then it only says that it is coming.
@@ -892,9 +910,15 @@ requestAnimationFrame(frame);
 Sound.setScene({ playing: false, left: 999, animals: demo });
 show('home');
 
+// Start waking the server now, while the player is still typing a name.
+if (ONLINE) fetch(SERVER + '/robots.txt', { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
+
 // Reloaded the page, or opened an invite link?
 {
   const code = (location.pathname.match(/^\/([a-z]{4})$/i) || [])[1]?.toUpperCase() || null;
+  if (code) { // rooms are temporary: search engines should only list the start page
+    const no = document.createElement('meta'); no.name = 'robots'; no.content = 'noindex'; document.head.append(no);
+  }
   let seat = null; try { seat = JSON.parse(sessionStorage.getItem('witb-seat')); } catch {}
   if (seat && (!code || seat.code === code)) { S.seat = seat; setInvite(null); comeBack(); }
   else { setInvite(code); if (code) go({ t: 'peek', code }); }

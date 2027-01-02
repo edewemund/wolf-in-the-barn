@@ -80,7 +80,7 @@ const wolfCount = p => p.last('s').a.filter(a => a[5] & F.wolf).length;
       assert.ok(!/<meta[^>]+noindex/i.test(home.body));
       assert.strictEqual(invite.robots, 'noindex');
       assert.ok(robots.status === 200 && robots.type.startsWith('text/plain') && !/^Disallow: *\//m.test(robots.body));
-      assert.ok(map.status === 200 && map.type.startsWith('application/xml') && map.body.includes('<loc>https://wolf-in-the-barn.onrender.com/</loc>'));
+      assert.ok(map.status === 200 && map.type.startsWith('application/xml') && map.body.includes('<loc>https://wolfinthebarn.onrender.com/</loc>'));
     });
 
     test('two farmers, three wolves: the pack sees each other, no farmer sees a wolf', async () => {

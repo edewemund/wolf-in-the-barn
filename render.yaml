@@ -7,4 +7,16 @@ services:
     region: singapore
     buildCommand: npm ci
     startCommand: npm start
-    healthCheckPath: /
+    healthCheckPath: /robots.txt
+
+  # The start page. A static site never sleeps, so Google and friends always get a page,
+  # and the page wakes up the game server above. Players should get this address.
+  - type: web
+    name: wolfinthebarn
+    runtime: static
+    buildCommand: echo "nothing to build"
+    staticPublishPath: ./public
+    routes:
+      - type: rewrite # /KWPT is an invite link, the page reads the code itself
+        source: /*
+        destination: /index.html
