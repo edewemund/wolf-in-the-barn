@@ -12,7 +12,9 @@ It's for 2 to 10 players in a browser. When the bell rings, every animal freezes
 
 ## Play it
 
-You need [Node.js](https://nodejs.org).
+**[Play online](https://wolf-in-the-barn.onrender.com/)**, with nothing to install. The free server naps when nobody is playing, so the first load can take about a minute.
+
+To run it on your own computer, you need [Node.js](https://nodejs.org).
 
 ```
 git clone https://github.com/edewemund/wolf-in-the-barn.git
