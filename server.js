@@ -11,6 +11,7 @@ const { Game, CFG, HELP, splitsFor, pickFarmers } = require('./game');
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
+const SITE_URL = process.env.SITE_URL || ''; // set online: players belong on the static site, so send them there
 const MAX_PLAYERS = 10;
 const MAX_MSGS = 100;      // messages per second from one player; the game itself sends far fewer
 const PING_MS = Number(process.env.PING_MS) || 10000; // how often we check that players are still there
@@ -23,6 +24,7 @@ const server = http.createServer((req, res) => {
   try { url = decodeURIComponent((req.url || '/').split('?')[0]); }
   catch { res.writeHead(400); return res.end(); } // malformed address like /%
   const invite = /^\/[a-z]{4}$/i.test(url); // /KWPT is an invite link, the page reads the code itself
+  if (SITE_URL && (url === '/' || invite)) { res.writeHead(301, { Location: SITE_URL + url, 'Cache-Control': 'no-cache' }); return res.end(); }
   if (url === '/' || invite) url = '/index.html';
   const file = path.normalize(path.join(PUBLIC, url));
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); } // block ../ tricks

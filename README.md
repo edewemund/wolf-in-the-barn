@@ -12,7 +12,7 @@ It's for 2 to 10 players in a browser. When the bell rings, every animal freezes
 
 ## Play it
 
-**[Play online](https://wolf-in-the-barn.onrender.com/)**, with nothing to install. The free server naps when nobody is playing, so the first load can take about a minute.
+**[Play online](https://wolfinthebarn.onrender.com/)**, with nothing to install. The free server naps when nobody is playing, so the first room can take about a minute to open.
 
 To run it on your own computer, you need [Node.js](https://nodejs.org).
 
@@ -56,4 +56,4 @@ Run the tests with `npm test`.
 
 ## Where it's at
 
-Version 0.1 is playable. It's online at https://wolf-in-the-barn.onrender.com (the first visit can take about a minute while the free server wakes up). The speeds and timings still need tuning with real groups of players.
+Version 0.1 is playable. It's online at https://wolfinthebarn.onrender.com (after a quiet spell, the first room can take about a minute to open while the free server wakes up). The speeds and timings still need tuning with real groups of players.

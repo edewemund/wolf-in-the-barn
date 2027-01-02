@@ -83,6 +83,18 @@ const wolfCount = p => p.last('s').a.filter(a => a[5] & F.wolf).length;
       assert.ok(map.status === 200 && map.type.startsWith('application/xml') && map.body.includes('<loc>https://wolfinthebarn.onrender.com/</loc>'));
     });
 
+    test('with SITE_URL set, the old address forwards players to the static site', async () => {
+      const old = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT: PORT + 1, SITE_URL: 'https://example.test' }, stdio: 'ignore' });
+      try {
+        const ask = p => fetch(`http://127.0.0.1:${PORT + 1}${p}`, { redirect: 'manual' });
+        let r; for (let i = 0; i < 50 && !r; i++) { await sleep(100); r = await ask('/').catch(() => null); }
+        assert.deepStrictEqual([r.status, r.headers.get('location')], [301, 'https://example.test/']);
+        r = await ask('/KWPT');
+        assert.deepStrictEqual([r.status, r.headers.get('location')], [301, 'https://example.test/KWPT']);
+        assert.strictEqual((await ask('/robots.txt')).status, 200); // Render's health check
+      } finally { old.kill(); }
+    });
+
     test('two farmers, three wolves: the pack sees each other, no farmer sees a wolf', async () => {
       const r = await round(5, 2);
       assert.strictEqual(r.wolves.length, 3);

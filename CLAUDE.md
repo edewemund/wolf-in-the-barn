@@ -4,7 +4,7 @@
 - Project name: Wolf in the Barn
 - Purpose: Online social-stealth party game. Wolves hide as sheep among farm-animal bots and must copy the animals when the bell rings; the farmer tries to shoot them. Built for streamer/clip appeal (spectators can see the wolves, the farmer can't).
 - Target users: Friend groups playing online; streamers and their viewers.
-- Current development stage: Playable online 2D browser version. Live at https://wolf-in-the-barn.onrender.com since 2026-12-30.
+- Current development stage: Playable online 2D browser version. Live since 2026-12-30, at https://wolfinthebarn.onrender.com since 2027-01-02 (the old address wolf-in-the-barn.onrender.com forwards there).
 
 ## 2. Technology Stack
 - Server: Node.js (v26 verified), `ws` 8.x for WebSockets, built-in `http` for static files.
@@ -21,7 +21,8 @@
 - `new Game(players, { ready, practice })`: `ready` = seconds to read the role card; `practice` = one wolf alone, steps in `stepPractice()`. A practice game belongs to the connection (`ws.practice`), not to a room.
 - `snap.me` (`near`, `eat`) is private to that wolf. Never send it to anyone else.
 - `server.js`: static file server for `public/` + WebSocket rooms (4-letter codes, max 10 players). `/KWPT` serves the same page as `/`; the client reads the code from the address. One loop per active room (`everyTick()`, 20 steps per real second; plain 50 ms timers run slow on Windows). Client messages are never trusted: check types before using a value, or one bad message can crash every room.
-- Google: `robots.txt`, `sitemap.xml` and the "What is this game?" text on the start page (added 2027-01-01). Invite links send `X-Robots-Tag: noindex`. Don't add a canonical tag to `index.html`: invite links serve the same file, and some chat apps would turn them into the start page.
+- Google: `robots.txt`, `sitemap.xml` and the "What is this game?" text on the start page (added 2027-01-01). Invite links are `noindex` (a header from `server.js`, and a meta tag from `client.js` on the static site). Don't add a canonical tag to `index.html`: invite links serve the same file, and some chat apps would turn them into the start page.
+- Online there are two Render services, both in `render.yaml` and both deployed by a push to `main` (since 2027-01-02). `wolfinthebarn` is a static site serving `public/`; it never sleeps, and it is the address to share. `wolf-in-the-barn` is the free game server; it sleeps after about 15 minutes and answers 502 until awake, which made Google reject the page. On `*.onrender.com`, `client.js` connects to the game server (`SERVER`), wakes it on page load, and `go()` keeps trying for 2 minutes. `SITE_URL` makes the game server forward `/` and invite links to the static site. Locally one server does both jobs.
 - Lost connections: a closed socket is not a goodbye. `lostConnection()` marks the player `away`; after `AWAY_MS` they leave the round and lose the host role, after `HOLD_MS` they leave the room. `comeBack()` returns the place to whoever has the player's secret `key` (kept in the browser's sessionStorage). Never send a key to anyone else. Leaving on purpose is the `leave` message. An away wolf is moved by `stepBot()`, so a disconnect is invisible to farmers.
 - `public/client.js`: lobby UI, input, rendering, interpolation, sounds. Draws whatever snapshots say; makes no game decisions.
 - Credit on the start page: "Built by Eddy" and an Eddy City button. The address is `EDDY_CITY` in `client.js`; empty means "coming soon". The user will give the public, view-only address later. Never link a private version.
